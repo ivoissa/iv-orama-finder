@@ -1,0 +1,11 @@
+package fr.ivorama.finder.core;
+import org.junit.Test;
+public class CoreTest {
+    @Test public void models(){CoreChecks.models();}
+    @Test public void evidence(){CoreChecks.evidence();}
+    @Test public void signal(){CoreChecks.signal();}
+    @Test public void limits(){CoreChecks.limits();}
+    @Test public void history(){CoreChecks.history();}
+    @Test public void stats(){CoreChecks.stats();}
+    @Test public void csv()throws Exception{CoreChecks.csv();}
+}

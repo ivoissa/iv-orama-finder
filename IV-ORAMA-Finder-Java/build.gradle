@@ -1,0 +1,8 @@
+plugins { id 'java'; id 'application' }
+java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+application { mainClass = 'fr.ivorama.finder.desktop.FinderDesktop' }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+jar { manifest { attributes 'Main-Class': application.mainClass.get() } }
+tasks.register('verifyCore', JavaExec) { dependsOn testClasses; classpath = sourceSets.test.runtimeClasspath; mainClass = 'fr.ivorama.finder.core.CoreChecks' }
+tasks.register('verifyDesktop', JavaExec) { dependsOn testClasses; classpath = sourceSets.test.runtimeClasspath; mainClass = 'fr.ivorama.finder.desktop.DesktopChecks' }
+check.dependsOn verifyCore, verifyDesktop
