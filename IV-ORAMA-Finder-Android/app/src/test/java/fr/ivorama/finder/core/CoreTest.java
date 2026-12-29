@@ -11,5 +11,7 @@ public class CoreTest {
     @Test public void priority(){CoreChecks.priority();}
     @Test public void favoriteNames(){CoreChecks.favoriteNames();}
     @Test public void directory(){CoreChecks.directory();}
+    @Test public void identity(){CoreChecks.identity();}
+    @Test public void systemMetadata(){CoreChecks.systemMetadata();}
     @Test public void csv()throws Exception{CoreChecks.csv();}
 }

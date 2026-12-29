@@ -1,4 +1,15 @@
-# IV-ORAMA Finder — V1.1.2
+# IV-ORAMA Finder — V1.1.3
+
+## V1.1.3 — Identification générique et prudente
+
+- Tous les appareils visibles par défaut : indices Apple, Samsung, Microsoft, autres formats, noms, services Bluetooth standards et signaux non classés. Le filtre Apple reste facultatif et conserve son comportement antérieur.
+- Catalogue local de 79 identifiants constructeur et 59 services standards (sous-ensemble Bluetooth SIG, extensible dans SigCatalog.java).
+- Indices concordants / indices divergents / données incohérentes / identité inconnue. Une structure compatible Find My n'est ni une preuve de marque ni un modèle.
+- Les favoris et leurs noms existants sont préservés ; aucune fusion entre adresses différentes. Les noms personnalisés et les informations du système ne sont pas des preuves d'identité radio.
+- Le scan, les données brutes, la calibration et le moteur de proximité restent inchangés. Le CSV a les mêmes colonnes ; seul le texte calculé de la colonne evidence évolue.
+- Android : section « Associés / connectés » repliable, données du système lues sans bloquer l'écran, adresse exacte uniquement. Les associations Android et connexions GATT accessibles sont indépendantes de la présence radio. Les profils audio Classic ne sont pas tous énumérés. VersionCode 6 ; mise à jour par APK signé avec la même clé, sans désinstaller.
+- Voir [Identification](docs/IDENTIFICATION-V1.1.3.md) et [Validation](docs/VALIDATION-V1.1.3.md) pour les résultats et limites.
+
 
 ## V1.1.2 — Mode simple et favoris personnalisés
 
@@ -15,7 +26,7 @@
 2. Appuyer sur **Voir mes appareils**, puis choisir une ligne. Pour lire les associations sans scan, utiliser **Lire les associations** si l'autorisation Bluetooth manque. Une cible mémorisée sans signal attend une annonce de même adresse ; le radar ne prétend pas disposer d'une mesure.
 3. Activer les bips et/ou vibrations. Le calcul du RSSI filtré, la cadence des bips, la vibration et la calibration sont conservés. Une mesure de session précédente n'alimente pas le radar de la recherche actuelle.
 4. Activer **Mode expert** sous les commandes principales pour accéder au scan Classic, à la situation, au modèle déclaré, à la calibration, au graphique RSSI, aux statistiques, aux données hexadécimales, à l'export CSV et à l'effacement de session.
-5. Pour installer une mise à jour, conserver le même applicationId, la même signature et les données de l'application ; la nouvelle version porte le versionCode 5.
+5. Pour installer une mise à jour, conserver le même applicationId, la même signature et les données de l'application ; la V1.1.2 portait le versionCode 5 ; la V1.1.3 porte le versionCode 6.
 
 
 ## Historique V1.1.1 — Retrouver plus vite ses appareils

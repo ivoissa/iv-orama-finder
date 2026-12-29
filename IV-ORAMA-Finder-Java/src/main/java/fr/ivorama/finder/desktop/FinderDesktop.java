@@ -20,7 +20,7 @@ public final class FinderDesktop extends JFrame {
     private final ArrayBlockingQueue<Observation> incoming=new ArrayBlockingQueue<>(4096);
     private final AtomicInteger overflow=new AtomicInteger();
     private final JButton scan=new JButton("Scanner BLE Windows"),stop=new JButton("Arrêter"),open=new JButton("Importer CSV"),save=new JButton("Exporter CSV"),clear=new JButton("Effacer");
-    private final JCheckBox candidate=new JCheckBox("Indices Apple pour les autres appareils",true), expertMode=new JCheckBox("Mode expert");
+    private final JCheckBox candidate=new JCheckBox("Indices Apple pour les autres appareils",false), expertMode=new JCheckBox("Mode expert");
     private final JButton favoriteButton=new JButton("☆ Ajouter aux favoris");
     private Map<String,String> bondedNames=Map.of();
     private boolean associationsRead;
@@ -83,13 +83,13 @@ public final class FinderDesktop extends JFrame {
     private final javax.swing.Timer timer;
 
     public FinderDesktop(){
-        super("IV-ORAMA Finder · Java Desktop 1.1.2");
+        super("IV-ORAMA Finder · Java Desktop 1.1.3");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);setMinimumSize(new Dimension(790,560));setSize(1150,770);setLocationByPlatform(true);
         JPanel base=new JPanel(new BorderLayout(12,12));base.setBackground(BG);base.setBorder(BorderFactory.createEmptyBorder(18,18,18,18));setContentPane(base);
         JPanel top=new JPanel();top.setOpaque(false);top.setLayout(new BoxLayout(top,BoxLayout.Y_AXIS));
         JPanel title=new JPanel(new BorderLayout());title.setOpaque(false);
         JLabel heading=new JLabel("IV-ORAMA Finder");heading.setForeground(TEXT);heading.setFont(heading.getFont().deriveFont(Font.BOLD,27f));title.add(heading,BorderLayout.WEST);
-        JLabel version=new JLabel("JAVA DESKTOP · 1.1.2");version.setForeground(TEAL);title.add(version,BorderLayout.EAST);top.add(title);
+        JLabel version=new JLabel("JAVA DESKTOP · 1.1.3");version.setForeground(TEAL);title.add(version,BorderLayout.EAST);top.add(title);
         JPanel controls=new JPanel(new FlowLayout(FlowLayout.LEFT,7,5));controls.setOpaque(false);
         styleButton(scan,TEAL);styleButton(stop,YELLOW);styleButton(open,BLUE);styleButton(save,BLUE);styleButton(clear,new Color(255,146,153));styleButton(favoriteButton,YELLOW);
         for(JButton b:List.of(scan,stop,open,favoriteButton))controls.add(b);
@@ -165,7 +165,7 @@ public final class FinderDesktop extends JFrame {
     private void buttons(){boolean idle=!scanner.active()&&incoming.isEmpty()&&!busy;scan.setEnabled(idle&&scanner.supported());stop.setEnabled(scanner.active());open.setEnabled(idle);save.setEnabled(idle&&capture.size()>0);clear.setEnabled(idle&&capture.size()>0);scenario.setEnabled(idle);model.setEnabled(idle);}
     private void configureColumns(){
         table.setAutoResizeMode(expertMode.isSelected()?JTable.AUTO_RESIZE_OFF:JTable.AUTO_RESIZE_ALL_COLUMNS);
-        int[] widths=expertMode.isSelected()?new int[]{200,100,75,120,65,125,155,190}:new int[]{240,105,110};
+        int[] widths=expertMode.isSelected()?new int[]{200,100,75,120,65,125,155,190}:new int[]{190,85,90,220};
         for(int i=0;i<widths.length;i++)table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
     }
     private boolean live(Observation o){
@@ -236,7 +236,7 @@ public final class FinderDesktop extends JFrame {
             strength.setValue(current||expertMode.isSelected()?Diagnostics.strength((int)Math.round(e.filtered())):0);
         }else{range.setText("Distance : mesures insuffisantes");strength.setValue(0);}
         if(!expertMode.isSelected())return;
-        String content=(estimate.map(e->e.describe(calibration)+"\n\n").orElse(""))+"Nom : "+row.name(bondedNames,favorites)+"\nNom annoncé : "+o.name()+"\nAssociation : "+(DevicePriority.paired(o,bondedNames)?"adresse associée Windows":"non identifiée")+"\nAdresse : "+o.address()+"\nTransport : "+o.transport()+"\nUTC : "+o.time()+"\nSession : "+o.session()+"\n\n"+o.evidence()+"\n"+Diagnostics.proximity(o.rssi())+" (dernière mesure)\n"+SignalStats.of(values).describe()+"\n"+t.count+" observations dans cette série\n\nModèle déclaré : "+o.declaredModel()+"\nSituation : "+o.scenario()+"\nTx annoncé : "+(o.txPower()==null?"—":o.txPower()+" dBm")+"\n\nAPPLE PAYLOAD\n"+o.appleHex()+"\n\nCONSTRUCTEURS\n"+o.manufacturerHex()+"\n\nANNONCE BRUTE (si fournie)\n"+o.rawHex()+"\n\nUUID SERVICES\n"+o.serviceUuids();
+        String content=(estimate.map(e->e.describe(calibration)+"\n\n").orElse(""))+"Nom : "+row.name(bondedNames,favorites)+"\nNom annoncé : "+o.name()+"\nAssociation : "+(DevicePriority.paired(o,bondedNames)?"adresse associée Windows":"non identifiée")+"\nAdresse : "+o.address()+"\nTransport : "+o.transport()+"\nUTC : "+o.time()+"\nSession : "+o.session()+"\n\n"+o.identification().details()+"\n"+Diagnostics.proximity(o.rssi())+" (dernière mesure)\n"+SignalStats.of(values).describe()+"\n"+t.count+" observations dans cette série\n\nModèle déclaré : "+o.declaredModel()+"\nSituation : "+o.scenario()+"\nTx annoncé : "+(o.txPower()==null?"—":o.txPower()+" dBm")+"\n\nAPPLE PAYLOAD\n"+o.appleHex()+"\n\nCONSTRUCTEURS\n"+o.manufacturerHex()+"\n\nANNONCE BRUTE (si fournie)\n"+o.rawHex()+"\n\nUUID SERVICES\n"+o.serviceUuids();
         if(!details.getText().equals(content)){details.setText(content);details.setCaretPosition(0);}
     }
     private void resetCalibration(){
@@ -290,7 +290,7 @@ public final class FinderDesktop extends JFrame {
     private record TableRow(DeviceDirectory.Group group,DeviceDirectory.Row<Capture.Track> entry,int count){}
     private final class TrackTable extends AbstractTableModel{
         List<TableRow> rows=List.of();
-        private final String[] simple={"Appareil","Signal","État"};
+        private final String[] simple={"Appareil","Signal","État","Indices"};
         private final String[] expert={"Appareil","Signal","État","Adresse","Radio","Session","Dernier UTC","Indice"};
         public int getRowCount(){return rows.size();}
         public int getColumnCount(){return expertMode.isSelected()?expert.length:simple.length;}
@@ -303,7 +303,7 @@ public final class FinderDesktop extends JFrame {
                 case 0->(row.favorite(favorites)?"★ ":"")+row.name(bondedNames,favorites);
                 case 1->o==null||(!current&&!expertMode.isSelected())||o.rssi()==null?"—":o.rssi()+" dBm";
                 case 2->current?"Détecté":o==null?"Non détecté":"Historique";
-                case 3->row.address();case 4->o==null?"":o.transport();
+                case 3->expertMode.isSelected()?row.address():o==null?"":o.evidence();case 4->o==null?"":o.transport();
                 case 5->o==null?"":o.session().substring(0,Math.min(8,o.session().length()));
                 case 6->o==null?"":o.time();case 7->o==null?"":o.evidence();default->"";
             };
@@ -325,11 +325,11 @@ public final class FinderDesktop extends JFrame {
         }
     }
     public static void main(String[] args)throws Exception{
-        if(args.length==2&&args[0].equals("--analyse")){
+        if(args.length==2&&(args[0].equals("--analyse")||args[0].equals("--audit"))){
             try(Reader reader=Files.newBufferedReader(Path.of(args[1]),StandardCharsets.UTF_8)){
                 List<Observation> data=CsvImport.read(reader);Capture c=new Capture();c.reset(data);
                 System.out.println(data.size()+" mesures, "+c.tracks(false).size()+" séries distinctes par session/transport/adresse.");
-                for(Capture.Track t:c.tracks(true))System.out.println(t.latest.session()+" | "+t.latest.transport()+" | "+t.latest.address()+" | "+t.latest.evidence()+" | "+SignalStats.of(List.copyOf(t.history)).describe());
+                for(Capture.Track t:c.tracks(args[0].equals("--analyse")))System.out.println(t.latest.session()+" | "+t.latest.transport()+" | "+t.latest.address()+" | "+t.latest.evidence()+" | "+SignalStats.of(List.copyOf(t.history)).describe());
             }return;
         }
         if(GraphicsEnvironment.isHeadless()){System.err.println("Interface graphique indisponible. Usage : java -jar finder-desktop.jar --analyse capture.csv");return;}

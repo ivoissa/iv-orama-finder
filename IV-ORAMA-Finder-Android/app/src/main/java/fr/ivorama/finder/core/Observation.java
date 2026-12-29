@@ -7,6 +7,9 @@ public record Observation(long epochMs, String session, String transport, String
     String name, Integer rssi, boolean apple, String appleHex, String manufacturerHex,
     String rawHex, Integer txPower, String serviceUuids, String scenario, String declaredModel) {
     public boolean candidate() { return apple || Diagnostics.airPodsName(name); }
-    public String evidence() { return apple && RangeModel.findMy(appleHex) ? "Signature compatible Find My (type inconnu)" : Diagnostics.evidence(apple,name); }
+    /** Historique V1.1.2, utile pour comparaison et validation. */
+    public String legacyEvidence() { return apple && RangeModel.findMy(appleHex) ? "Signature compatible Find My (type inconnu)" : Diagnostics.evidence(apple,name); }
+    public IdentityEngine.Result identification(){return IdentityEngine.cached(this);}
+    public String evidence(){return identification().summary();}
     public String time() { return Instant.ofEpochMilli(epochMs).toString(); }
 }

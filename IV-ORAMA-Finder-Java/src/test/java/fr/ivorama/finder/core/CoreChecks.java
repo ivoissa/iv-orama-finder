@@ -173,6 +173,46 @@ public final class CoreChecks {
         var noAssociation=DeviceDirectory.build(observations,java.util.function.Function.identity(),Observation::candidate,java.util.Map.of(),book,true,true,20000);
         yes(noAssociation.stream().noneMatch(r->r.group()==DeviceDirectory.Group.ASSOCIATED));
     }
+    private static Observation id(String name,boolean apple,String payload,String mfg,String raw,String uuid){
+        return new Observation(0,"s","BLE","AA:BB:CC:DD:EE:01",name,-65,apple,payload,mfg,raw,null,uuid,"","");
+    }
+    public static void identity(){
+        var tv=id("Samsung TV",false,"","0x0075:AB","04FF7500AB","");
+        equal(IdentityEngine.Level.CONCORDANT,tv.identification().level());
+        yes(tv.evidence().contains("non authentifié"));
+        String find="1219"+"AB".repeat(25);
+        var watch=id("Galaxy Watch6",true,find,"0x004C:"+find,"1EFF4C00"+find,"");
+        equal(IdentityEngine.Level.DIVERGENT,watch.identification().level());
+        yes(watch.identification().findMyShape());yes(watch.identification().details().contains("non authentifiée"));
+        var unknown=id("",true,find,"0x004C:"+find,"1EFF4C00"+find,"");
+        equal(IdentityEngine.Level.INDICES,unknown.identification().level());
+        yes(unknown.identification().findMyShape());yes(unknown.legacyEvidence().contains("Find My"));
+        yes(!id("",false,"","0x0075:"+find,"","").identification().findMyShape());
+        equal(IdentityEngine.Level.UNKNOWN,id("",false,"","","","").identification().level());
+        yes(id("",false,"","0xF123:AB","","").evidence().contains("non répertorié"));
+        yes(id("NotAirPods",false,"","","","").identification().names().isEmpty());
+        equal(IdentityEngine.Level.INDICES,id("AirPods",false,"","","","").identification().level());
+        yes(id("",false,"","","","0000180d-0000-1000-8000-00805f9b34fb").identification().functions().contains("Fréquence cardiaque"));
+        yes(id("",false,"","","","0000180d-1111-1000-8000-00805f9b34fb").identification().functions().isEmpty());
+        equal(IdentityEngine.Level.DATA_CONFLICT,id("",false,"","0x0075:AB","04FF0600AB","").identification().level());
+        equal(IdentityEngine.Level.DATA_CONFLICT,id("",false,"","0x0075:AB","04FF7500CD","").identification().level());
+        equal(IdentityEngine.Level.INDICES,id("",false,"","0x0075:ABCD","04FF7500AB04FF7500CD","").identification().level());
+        equal(IdentityEngine.Level.INDICES,id("",false,"","0x0075:ABAB","04FF7500AB04FF7500AB","").identification().level());
+        yes(id("",false,"","0x0006:AB","04FF0600AB","").evidence().contains("Microsoft"));
+        equal(IdentityEngine.Level.INDICES,id("",false,"","0x0075:AB","FFFF","").identification().level());
+        equal(IdentityEngine.Level.DATA_CONFLICT,id("",false,"","0x0075:ZZ","","").identification().level());
+        equal(IdentityEngine.Level.DIVERGENT,id("",false,"","0x0075:AB;0x0006:CD","","").identification().level());
+        equal(tv.identification(),IdentityEngine.classify(tv));
+    }
+    public static void systemMetadata(){
+        String a="AA:BB:CC:DD:EE:01",b="AA:BB:CC:DD:EE:02",c="AA:BB:CC:DD:EE:03";
+        var devices=new SystemDevices(java.util.Map.of(a,"",b,"B"),java.util.Map.of(a,"Alias",c,"C"));
+        equal(java.util.Map.of(a,"Alias",b,"B",c,"C"),devices.known());
+        yes(devices.isBonded(a)&&devices.isConnected(a));yes(devices.isBonded(b)&&!devices.isConnected(b));
+        yes(!devices.isBonded(c)&&devices.isConnected(c));yes(!devices.isBonded("AA:BB:CC:DD:EE:04"));
+        var rows=DeviceDirectory.build(List.<Observation>of(),java.util.function.Function.identity(),Observation::candidate,devices.known(),FavoriteBook.load("",k->""),false,true,0);
+        equal(3,rows.size());yes(rows.stream().noneMatch(DeviceDirectory.Row::observed));
+    }
     public static void main(String[] args)throws Exception{
         models();System.out.println("PASS catalogue des 8 références");
         evidence();System.out.println("PASS indices et hexadécimal");
@@ -185,6 +225,8 @@ public final class CoreChecks {
         priority();System.out.println("PASS associations exactes, priorité, fraîcheur, favoris et mode dégradé");
         favoriteNames();System.out.println("PASS favoris nommés, migration V1.1.1 et relecture");
         directory();System.out.println("PASS répertoire groupé, hors portée, filtre, mode compact et absence de mesures fictives");
-        System.out.println("11 groupes de tests réussis.");
+        identity();System.out.println("PASS identité générique, formats, conflits, UUID et cache");
+        systemMetadata();System.out.println("PASS métadonnées système sans RSSI fictif");
+        System.out.println("13 groupes de tests réussis.");
     }
 }

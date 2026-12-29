@@ -30,6 +30,10 @@ public final class MainActivity extends Activity {
     private Button ble,classic,stop,export;
     private Switch filter;
     private Map<String,String> bondedNames=Map.of();
+    private SystemDevices systemDevices=SystemDevices.empty();
+    private boolean systemReading, associatedExpanded=true;
+    private int systemGeneration;
+    private final java.util.concurrent.ExecutorService systemWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"finder-system-metadata");t.setDaemon(true);return t;});
     private FavoriteBook favorites;
     private long lastBondRefresh=-5000;
     private boolean associationsAvailable;
@@ -102,7 +106,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         root=vertical();root.setPadding(dp(16),dp(14),dp(16),dp(28));scroll.addView(root);setContentView(scroll);
         add(root,heading("IV-ORAMA Finder",28,INK),0);
-        add(root,label("V1.1.2 · Recherche de proximité",14,TEAL),4);
+        add(root,label("V1.1.3 · Recherche de proximité",14,TEAL),4);
         LinearLayout search=panel();add(root,search,12);
         ble=button("Scanner BLE",TEAL,()->requestScan(BluetoothEngine.Mode.BLE));
         stop=button("Arrêter",YELLOW,()->engine.stop("Scan arrêté."));pair(search,ble,stop);
@@ -123,7 +127,7 @@ public final class MainActivity extends Activity {
         associationStatus=label("",13,MUTED);add(discovery,associationStatus,4);
         refreshBonded=button("Lire les associations",BLUE,this::requestAssociations);add(discovery,refreshBonded,4);
         add(discovery,label("Les favoris mémorisent une adresse qui peut changer.",12,MUTED),4);
-        filter=new Switch(this);filter.setText("Filtrer les autres appareils (indices Apple)");filter.setTextColor(INK);filter.setChecked(true);
+        filter=new Switch(this);filter.setText("Filtrer les autres appareils (indices Apple)");filter.setTextColor(INK);filter.setChecked(false);
         filter.setOnCheckedChangeListener((b,c)->{dirty=true;render();});add(discovery,filter,6);
         rows=vertical();add(discovery,rows,4);
 
@@ -150,7 +154,7 @@ public final class MainActivity extends Activity {
         detailText=label("Sélectionne un appareil détecté.",13,INK);detailText.setTextIsSelectable(true);add(details,detailText,8);
         LinearLayout learn=panel();add(expertPanel,learn,12);add(learn,heading("Comprendre le diagnostic",18,INK),0);
         add(learn,label("RSSI : puissance reçue en dBm. −45 est plus fort que −85. La main, les murs et le boîtier perturbent la mesure. Distance estimée par atténuation radio, avec incertitude ; aucune direction.",14,INK),8);
-        add(learn,label("0x004C : identifiant Apple ; ni preuve d'AirPods, ni garantie de propriété. Les signatures Find My sont reconnues sans attribution certaine.",14,INK),8);
+        add(learn,label("0x004C : format déclaré Apple, 0x0075 : format Samsung. Un format, un nom ou un service ne prouve pas la marque. Les indices divergents restent visibles.",14,INK),8);
         add(learn,label("BLE : annonces diffusées. Classic : appareils découvrables. Une association n'est pas une présence et les adresses BLE peuvent changer.",14,INK),8);
         expertPanel.setVisibility(View.GONE);
         expertMode.setOnCheckedChangeListener((b,c)->{expertPanel.setVisibility(c?View.VISIBLE:View.GONE);dirty=true;render();});
@@ -218,10 +222,30 @@ public final class MainActivity extends Activity {
         long now=SystemClock.elapsedRealtime();
         if(now-lastBondRefresh<5000)return;
         lastBondRefresh=now;
-        try{
-            associationsAvailable=granted(Manifest.permission.BLUETOOTH_CONNECT)&&engine.enabled();
-            bondedNames=associationsAvailable?engine.bondedNames():Map.of();
-        }catch(RuntimeException e){associationsAvailable=false;bondedNames=Map.of();}
+        try{associationsAvailable=granted(Manifest.permission.BLUETOOTH_CONNECT)&&engine.enabled();}
+        catch(RuntimeException e){associationsAvailable=false;}
+        if(!associationsAvailable){
+            systemGeneration++;systemReading=false;systemDevices=SystemDevices.empty();bondedNames=Map.of();return;
+        }
+        if(systemReading||systemWorker.isShutdown())return;
+        systemReading=true;
+        final int generation=++systemGeneration;
+        final var devices=engine.observedSnapshot();
+        systemWorker.execute(()->{
+            SystemDevices read;boolean ok;
+            try{read=engine.systemDevices(devices);ok=true;}
+            catch(RuntimeException e){read=SystemDevices.empty();ok=false;}
+            final SystemDevices result=read;final boolean success=ok;
+            handler.post(()->{
+                if(generation!=systemGeneration||isDestroyed())return;
+                systemReading=false;
+                try{associationsAvailable=success&&granted(Manifest.permission.BLUETOOTH_CONNECT)&&engine.enabled();}
+                catch(RuntimeException e){associationsAvailable=false;}
+                systemDevices=associationsAvailable?result:SystemDevices.empty();
+                bondedNames=systemDevices.known();dirty=true;
+                if(running)render();
+            });
+        });
     }
     private void saveFavorites(String changed){
         var editor=getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",favorites.legacy());
@@ -260,7 +284,7 @@ public final class MainActivity extends Activity {
     }
     private void render(){
         dirty=false;lastRender=SystemClock.elapsedRealtime();updateButtons();refreshAssociations();
-        associationStatus.setText(associationsAvailable?bondedNames.size()+" appareil(s) associé(s) au téléphone":"Associations indisponibles · autorise Bluetooth");
+        associationStatus.setText(associationsAvailable?(systemReading?"Lecture système… · ":"")+systemDevices.bonded().size()+" association(s) reconnue(s) · "+systemDevices.connected().size()+" connexion(s) GATT reconnue(s)":"Associations indisponibles · autorise Bluetooth");
         refreshBonded.setVisibility(associationsAvailable?View.GONE:View.VISIBLE);
         long now=System.currentTimeMillis();
         List<SessionStore.Track> tracks=store.tracks(false);
@@ -287,9 +311,14 @@ public final class MainActivity extends Activity {
             List<DeviceDirectory.Row<SessionStore.Track>> groupRows=new ArrayList<>();
             for(var row:directory)if(row.group()==group)groupRows.add(row);
             int color=group==DeviceDirectory.Group.ASSOCIATED?TEAL:group==DeviceDirectory.Group.FAVORITE?YELLOW:INK;
-            add(rows,heading(group.label()+" ("+groupRows.size()+")",17,color),14);
+            if(group==DeviceDirectory.Group.ASSOCIATED){
+                long detected=groupRows.stream().filter(r->live(r.observation(),now)).count();
+                Button fold=button((associatedExpanded?"▾ ":"▸ ")+"Associés / connectés ("+groupRows.size()+") · "+detected+" détecté(s)",TEAL,()->{associatedExpanded=!associatedExpanded;dirty=true;render();});
+                add(rows,fold,14);
+                if(!associatedExpanded)continue;
+            }else add(rows,heading(group.label()+" ("+groupRows.size()+")",17,color),14);
             if(groupRows.isEmpty()){
-                String message=group==DeviceDirectory.Group.ASSOCIATED?(associationsAvailable?"Aucun appareil associé.":"Associations non disponibles."):
+                String message=group==DeviceDirectory.Group.ASSOCIATED?(associationsAvailable?"Aucune association ou connexion GATT reconnue par Android.":"Associations non disponibles."):
                     group==DeviceDirectory.Group.FAVORITE?"Ajoute un favori avec ☆. Un associé favori reste dans la section précédente.":"Aucun autre signal correspondant au filtre.";
                 add(rows,label(message,13,MUTED),4);continue;
             }
@@ -311,14 +340,20 @@ public final class MainActivity extends Activity {
         head.addView(heading(value,15,active?TEAL:MUTED));add(item,head,0);
         LinearLayout actions=horizontal();
         String state=active?"Détecté":row.observed()?"Non détecté actuellement · "+age(o):"Non détecté";
+        if(systemDevices.isBonded(row.address())||systemDevices.isConnected(row.address()))state=systemDevices.label(row.address())+" · "+state;
         TextView mark=label((favorite?"★ Favori · ":"")+state,12,row.group()==DeviceDirectory.Group.ASSOCIATED?TEAL:favorite?YELLOW:MUTED);
         actions.addView(mark,new LinearLayout.LayoutParams(0,-2,1));
         Button star=button(favorite?"✎":"☆",favorite?YELLOW:BLUE,()->editFavorite(row));
         star.setContentDescription(favorite?"Renommer ou retirer le favori":"Ajouter aux favoris");
         star.setEnabled(!DevicePriority.address(row.address()).isEmpty());
         actions.addView(star,new LinearLayout.LayoutParams(dp(54),dp(48)));add(item,actions,0);
+        if(o!=null){
+            var identification=o.identification();
+            int evidenceColor=identification.level()==IdentityEngine.Level.DATA_CONFLICT||identification.level()==IdentityEngine.Level.DIVERGENT?YELLOW:BLUE;
+            add(item,label(identification.summary(),12,evidenceColor),2);
+        }
         if(expertMode.isChecked()){
-            add(item,label(row.address()+(o==null?"":" · "+o.transport()+" · "+o.evidence()),12,BLUE),2);
+            add(item,label(row.address()+(o==null?"":" · "+o.transport()),12,BLUE),2);
             if(o!=null)add(item,label("Dernier RSSI : "+(o.rssi()==null?"—":o.rssi()+" dBm")+" · "+o.time(),12,MUTED),2);
         }
         item.setContentDescription("Sélectionner "+name.getText());item.setFocusable(true);
@@ -337,7 +372,7 @@ public final class MainActivity extends Activity {
         detailBar.setProgress(stale?0:Diagnostics.strength(o.rssi()));
         spark.values=t.history();spark.invalidate();
         detailText.setText((o.name().isBlank()?"Sans nom":o.name())+"  ·  "+o.transport()+"\n"+o.address()+"\n"+
-            o.evidence()+"\n"+Diagnostics.proximity(o.rssi())+" · "+age(o)+"\n"+t.count()+" observations pour cette adresse\n"+SignalStats.of(t.history()).describe()+"\n"+
+            o.identification().details()+"\n"+Diagnostics.proximity(o.rssi())+" · "+age(o)+"\n"+t.count()+" observations pour cette adresse\n"+SignalStats.of(t.history()).describe()+"\n"+
             "Tx annoncé : "+(o.txPower()==null?"indisponible":o.txPower()+" dBm")+"\n"+
             "Apple (payload) : "+display(o.appleHex())+"\nConstructeurs : "+display(o.manufacturerHex())+"\n"+
             "Annonce BLE brute : "+display(o.rawHex())+"\nUUID services : "+display(o.serviceUuids())+"\n"+
@@ -445,7 +480,8 @@ public final class MainActivity extends Activity {
         },"finder-export").start();
     }
     @Override protected void onStart(){super.onStart();lastBondRefresh=-5000;running=true;dirty=true;handler.post(refresh);}
-    @Override protected void onStop(){running=false;if(collecting){calibrationGeneration++;collecting=false;calText.setText("Mesure interrompue hors écran.");}handler.removeCallbacks(refresh);if(engine.mode()!=BluetoothEngine.Mode.NONE)engine.stop("Scan arrêté : application hors écran.");if(tone!=null){tone.release();tone=null;}super.onStop();}
+    @Override protected void onStop(){running=false;systemGeneration++;systemReading=false;if(collecting){calibrationGeneration++;collecting=false;calText.setText("Mesure interrompue hors écran.");}handler.removeCallbacks(refresh);if(engine.mode()!=BluetoothEngine.Mode.NONE)engine.stop("Scan arrêté : application hors écran.");if(tone!=null){tone.release();tone=null;}super.onStop();}
+    @Override protected void onDestroy(){systemGeneration++;systemWorker.shutdownNow();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);dirty=true;}
     private final class Sparkline extends View {
         private List<Integer> values=List.of();

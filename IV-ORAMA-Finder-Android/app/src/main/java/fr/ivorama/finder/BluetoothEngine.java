@@ -14,6 +14,8 @@ final class BluetoothEngine {
     enum Mode { NONE, BLE, CLASSIC }
     private final Context context;
     private final BluetoothAdapter adapter;
+    private final BluetoothManager manager;
+    private final LinkedHashMap<String,BluetoothDevice> observedDevices=new LinkedHashMap<>(16,.75f,true);
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Consumer<Observation> receive;
     private final Consumer<String> status;
@@ -26,7 +28,7 @@ final class BluetoothEngine {
 
     BluetoothEngine(Context context, Consumer<Observation> receive,Consumer<String> status) {
         this.context=context; this.receive=receive; this.status=status;
-        BluetoothManager manager=context.getSystemService(BluetoothManager.class);
+        manager=context.getSystemService(BluetoothManager.class);
         adapter=manager==null?null:manager.getAdapter();
     }
     boolean available() {return adapter!=null;}
@@ -36,6 +38,7 @@ final class BluetoothEngine {
     void start(Mode requested,String scenario,String declaredModel) {
         if (mode!=Mode.NONE) {status.accept("Arrête le scan actuel avant de changer de mode.");return;}
         if (!enabled()) {status.accept("Active le Bluetooth dans les réglages.");return;}
+        observedDevices.clear();
         this.session=UUID.randomUUID().toString();
         this.scenario=scenario; this.declaredModel=declaredModel;
         try {
@@ -119,7 +122,7 @@ final class BluetoothEngine {
         if(tx==ScanResult.TX_POWER_NOT_PRESENT && record!=null) tx=record.getTxPowerLevel();
         Integer validTx=(tx==ScanResult.TX_POWER_NOT_PRESENT || tx==Integer.MIN_VALUE)?null:tx;
         Integer rssi=Diagnostics.validRssi(result.getRssi())?result.getRssi():null;
-        BluetoothDevice device=result.getDevice();
+        BluetoothDevice device=result.getDevice();remember(device);
         receive.accept(new Observation(System.currentTimeMillis(),session,"BLE",device.getAddress(),
             deviceName(device,record==null?null:record.getDeviceName()),rssi,hasApple,Diagnostics.hex(apple),
             manufacturers.toString(),Diagnostics.hex(record==null?null:record.getBytes()),validTx,uuids.toString(),scenario,declaredModel));
@@ -133,12 +136,45 @@ final class BluetoothEngine {
             if(!BluetoothDevice.ACTION_FOUND.equals(intent.getAction()))return;
             BluetoothDevice device=intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,BluetoothDevice.class);
             if(device==null)return;
+            remember(device);
             short value=intent.getShortExtra(BluetoothDevice.EXTRA_RSSI,Short.MIN_VALUE);
             Integer rssi=Diagnostics.validRssi((int)value)?(int)value:null;
             receive.accept(new Observation(System.currentTimeMillis(),session,"Classic",device.getAddress(),
                 deviceName(device,intent.getStringExtra(BluetoothDevice.EXTRA_NAME)),rssi,false,"","","",null,"",scenario,declaredModel));
         }
     };
+    /** Main-thread cache of actual platform objects, not reconstructed addresses. */
+    private void remember(BluetoothDevice device){
+        try{
+            String address=device.getAddress();
+            if(address==null||address.isEmpty())return;
+            observedDevices.put(address,device);
+            if(observedDevices.size()>200)observedDevices.remove(observedDevices.keySet().iterator().next());
+        }catch(RuntimeException ignored){/* optional metadata never blocks radio observations */}
+    }
+    List<BluetoothDevice> observedSnapshot(){return List.copyOf(observedDevices.values());}
+    private String systemName(BluetoothDevice device){
+        try{String alias=device.getAlias();if(alias!=null&&!alias.isBlank())return alias;}
+        catch(RuntimeException ignored){}
+        return deviceName(device,null);
+    }
+    private void putSystem(Map<String,String> map,BluetoothDevice device){
+        String key=DevicePriority.address(device.getAddress());if(!key.isEmpty())map.put(key,systemName(device));
+    }
+    /** Optional read-only metadata, called off the UI thread; never connects/pairs or starts a scan. */
+    SystemDevices systemDevices(List<BluetoothDevice> observed){
+        Map<String,String> bonded=new HashMap<>(),connected=new HashMap<>();
+        if(adapter==null||!adapter.isEnabled())return SystemDevices.empty();
+        // Keep working if one optional system query fails.
+        try{for(BluetoothDevice device:adapter.getBondedDevices())putSystem(bonded,device);}catch(RuntimeException ignored){}
+        for(BluetoothDevice device:observed)try{
+            if(device.getBondState()==BluetoothDevice.BOND_BONDED)putSystem(bonded,device);
+        }catch(RuntimeException ignored){}
+        if(manager!=null)for(int profile:new int[]{BluetoothProfile.GATT,BluetoothProfile.GATT_SERVER})try{
+            for(BluetoothDevice device:manager.getConnectedDevices(profile))putSystem(connected,device);
+        }catch(RuntimeException ignored){}
+        return new SystemDevices(bonded,connected);
+    }
     Map<String,String> bondedNames() {
         Map<String,String> names=new HashMap<>();
         if(adapter!=null && adapter.isEnabled()) for(BluetoothDevice device:adapter.getBondedDevices()){

@@ -1,4 +1,15 @@
-# IV-ORAMA Finder — Java Desktop 1.1.2
+# IV-ORAMA Finder — Java Desktop 1.1.3
+
+## V1.1.3 — Identification générique et prudente
+
+- Tous les appareils visibles par défaut : indices Apple, Samsung, Microsoft, autres formats, noms, services Bluetooth standards et signaux non classés. Le filtre Apple reste facultatif et conserve son comportement antérieur.
+- Catalogue local de 79 identifiants constructeur et 59 services standards (sous-ensemble Bluetooth SIG, extensible dans SigCatalog.java).
+- Indices concordants / indices divergents / données incohérentes / identité inconnue. Une structure compatible Find My n'est ni une preuve de marque ni un modèle.
+- Les favoris et leurs noms existants sont préservés ; aucune fusion entre adresses différentes. Les noms personnalisés et les informations du système ne sont pas des preuves d'identité radio.
+- Le scan, les données brutes, la calibration et le moteur de proximité restent inchangés. Le CSV a les mêmes colonnes ; seul le texte calculé de la colonne evidence évolue.
+- Desktop : colonne Indices visible en mode simple, explication détaillée en mode expert. Le scanner WinRT reste identique ; --analyse conserve son filtre historique, --audit affiche toutes les séries.
+- Voir [Identification](docs/IDENTIFICATION-V1.1.3.md) et [Validation](docs/VALIDATION-V1.1.3.md) pour les résultats et limites.
+
 
 ## V1.1.2 — Mode simple et favoris personnalisés
 
