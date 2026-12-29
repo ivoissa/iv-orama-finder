@@ -9,6 +9,38 @@ try {
     $null = [Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher, Windows.Devices.Bluetooth, ContentType=WindowsRuntime]
     $null = [Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode, Windows.Devices.Bluetooth, ContentType=WindowsRuntime]
     $null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType=WindowsRuntime]
+    # Paired devices are optional. Never block or prevent radio scanning if unavailable.
+    try {
+        $null = [Windows.Devices.Bluetooth.BluetoothLEDevice, Windows.Devices.Bluetooth, ContentType=WindowsRuntime]
+        $null = [Windows.Devices.Bluetooth.BluetoothDevice, Windows.Devices.Bluetooth, ContentType=WindowsRuntime]
+        $null = [Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType=WindowsRuntime]
+        $null = [Windows.Devices.Enumeration.DeviceInformationKind, Windows.Devices.Enumeration, ContentType=WindowsRuntime]
+        $null = [Windows.Devices.Enumeration.DeviceInformationCollection, Windows.Devices.Enumeration, ContentType=WindowsRuntime]
+        $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+            $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetParameters().Count -eq 1 -and
+            $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+        } | Select-Object -First 1
+        if($null -eq $asTask){throw 'WinRT async conversion unavailable'}
+        $convert = $asTask.MakeGenericMethod([Windows.Devices.Enumeration.DeviceInformationCollection])
+        $selectors = @(
+            [Windows.Devices.Bluetooth.BluetoothLEDevice]::GetDeviceSelectorFromPairingState($true),
+            [Windows.Devices.Bluetooth.BluetoothDevice]::GetDeviceSelectorFromPairingState($true)
+        )
+        foreach($selector in $selectors){
+            try {
+                $op=[Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($selector,[string[]]@('System.Devices.Aep.DeviceAddress'),[Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpoint)
+                $task=$convert.Invoke($null,@($op))
+                if(-not $task.Wait(2500)){throw 'Pairing query timeout'}
+                foreach($device in $task.Result){
+                    if(-not $device.Pairing.IsPaired){continue}
+                    $address=[string]$device.Properties['System.Devices.Aep.DeviceAddress']
+                    if($address -notmatch '^(?:[0-9A-Fa-f]{12}|(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2})$'){continue}
+                    $name=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$device.Name))
+                    [Console]::WriteLine((@('PAIR',$address,$name) -join "`t"))
+                }
+            }catch{[Console]::WriteLine('PAIRS_UNAVAILABLE')}
+        }
+    }catch{[Console]::WriteLine('PAIRS_UNAVAILABLE')}
     $watcher = [Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher]::new()
     $watcher.ScanningMode = [Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode]::Active
     Register-ObjectEvent -InputObject $watcher -EventName Received -SourceIdentifier Finder.Advertisement | Out-Null

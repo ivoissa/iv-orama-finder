@@ -79,6 +79,54 @@ public final class CoreChecks {
         equal(-80,s.min()); equal(-50,s.max());
         yes(Double.isNaN(SignalStats.of(List.of()).median()));
     }
+    public static void range(){
+        var c=RangeModel.fit(List.of(new RangeModel.Point(.5,-53.0),new RangeModel.Point(1,-59),new RangeModel.Point(2,-65),new RangeModel.Point(5,-73)));
+        yes(c.calibrated());yes(Math.abs(c.reference()+59)<.3);yes(Math.abs(c.exponent()-2)<.1);
+        yes(Math.abs(RangeModel.distance(-59,c)-1)<.05);
+        var e=RangeModel.estimate(List.of(-60,-61,-58,-59,-60),c).orElseThrow();
+        yes(e.low()<e.metres()&&e.high()>e.metres());yes(e.deviation()>0);
+        yes(RangeModel.estimate(List.of(-50,-60),c).isEmpty());
+        yes(RangeModel.findMy("1219"+"AB".repeat(25)));yes(!RangeModel.findMy("1219AB"));yes(!RangeModel.findMy("1219"+"GG".repeat(25)));
+        try{RangeModel.fit(List.of(new RangeModel.Point(.5,-80),new RangeModel.Point(1,-70),new RangeModel.Point(2,-60)));throw new AssertionError("calibration incohérente acceptée");}catch(IllegalArgumentException expected){}
+        SessionStore store=new SessionStore(10,2);
+        store.add(obs("BLE","AA","",-50,true));
+        var old=store.find("BLE|AA");equal(List.of(-50),old.recent(0));equal(List.of(),old.recent(1));
+        var fresh=new Observation(20000,"next","BLE","AA","",-70,true,"","","",null,"","","");
+        store.add(fresh);equal(List.of(-70),store.find("BLE|AA").history());
+    }
+    public static void priority(){
+        final long now=20000;
+        String a="AA:BB:CC:DD:EE:01", b="AA:BB:CC:DD:EE:02", c="AA:BB:CC:DD:EE:03", f="AA:BB:CC:DD:EE:04";
+        var known=java.util.Map.of(a,"AirPods personnels",b,"");
+        var favorites=DevicePriority.decodeFavorites("aabbccddee04,garbage,000000000000,AA:BB:CC:DD:EE:04");
+        equal(java.util.Set.of(f),favorites);
+        equal(a,DevicePriority.address("aa-bb-cc-dd-ee-01"));
+        equal("",DevicePriority.address("AA:BB:CC:DD:EE:XX"));equal("",DevicePriority.address("FFFFFFFFFFFF"));
+        var old=new Observation(0,"s","BLE",a,"Annonce",-30,false,"","","",null,"","","");
+        var fresh=new Observation(19500,"s","BLE",b,"Local",-95,false,"","","",null,"","","");
+        var ordinary=new Observation(19999,"s","BLE",c,"AirPods personnels",-31,true,"","","",null,"","","");
+        var star=new Observation(19000,"s","BLE",f,"",-85,false,"","","",null,"","","");
+        var weak=new Observation(19990,"s","BLE","AA:BB:CC:DD:EE:05","",-90,true,"","","",null,"","","");
+        var noRssi=new Observation(19990,"s","BLE","AA:BB:CC:DD:EE:06","",null,true,"","","",null,"","","");
+        var tracks=new java.util.ArrayList<>(List.of(ordinary,star,old,noRssi,fresh,weak));
+        tracks.sort(DevicePriority.order(known,favorites,now));
+        equal(List.of(fresh,old,star,ordinary,weak,noRssi),tracks);
+        equal("AirPods personnels",DevicePriority.displayName(old,known));equal("Local",DevicePriority.displayName(fresh,known));
+        yes(!DevicePriority.paired(ordinary,known));yes(!DevicePriority.paired(star,known));
+        yes(DevicePriority.visible(fresh,false,true,known,favorites));yes(DevicePriority.visible(star,false,true,known,favorites));
+        yes(!DevicePriority.visible(weak,false,true,known,favorites));yes(DevicePriority.visible(weak,false,false,known,favorites));
+        yes(DevicePriority.toggle(favorites,f));yes(!DevicePriority.favorite(star,favorites));
+        yes(DevicePriority.toggle(favorites,f));equal(favorites,DevicePriority.decodeFavorites(DevicePriority.encodeFavorites(favorites)));
+        yes(!DevicePriority.toggle(favorites,"wrong"));
+        tracks.sort(DevicePriority.order(java.util.Map.of(),java.util.Set.of(),now));
+        equal(ordinary,tracks.get(0));equal(old,tracks.get(tracks.size()-1));
+        var store=new SessionStore(10,10); for(var o:tracks)store.add(o);
+        equal(6,store.snapshot().size());equal(3,store.tracks(true).size());
+        var capped=new java.util.LinkedHashSet<String>();
+        for(int i=1;i<=200;i++)yes(DevicePriority.toggle(capped,String.format("AA000000%04X",i)));
+        yes(!DevicePriority.toggle(capped,"AA000000FFFF"));yes(DevicePriority.toggle(capped,"AA0000000001"));
+        equal(199,capped.size());
+    }
     public static void main(String[] args)throws Exception{
         models();System.out.println("PASS catalogue des 8 références");
         evidence();System.out.println("PASS indices et hexadécimal");
@@ -87,6 +135,8 @@ public final class CoreChecks {
         history();System.out.println("PASS historique borné et RSSI absent");
         csv();System.out.println("PASS export CSV, échappement, injection");
         stats();System.out.println("PASS statistiques descriptives RSSI");
-        System.out.println("7 groupes de tests réussis.");
+        range();System.out.println("PASS estimation, calibration, signal récent et signature Find My");
+        priority();System.out.println("PASS associations exactes, priorité, fraîcheur, favoris et mode dégradé");
+        System.out.println("9 groupes de tests réussis.");
     }
 }

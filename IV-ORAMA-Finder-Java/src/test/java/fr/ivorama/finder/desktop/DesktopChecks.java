@@ -24,6 +24,18 @@ public final class DesktopChecks{
         var x=WindowsScanner.parse("OBS\t0\tAABBCCDDEEFF\t-65\tQWlyUG9kcw==\t1\tAB\t0x004C:AB\t","S","test","Inconnu");
         eq("AA:BB:CC:DD:EE:FF",x.address());eq("AirPods",x.name());eq(-65,x.rssi());eq(true,x.apple());eq("",x.rawHex());
         try{WindowsScanner.parse("OBS\t0\t000000000000\t-65\t\t0\t\t\t","S","test","Inconnu");throw new AssertionError();}catch(IllegalArgumentException expected){}
+        eq(Map.entry("AA:BB:CC:DD:EE:FF","AirPods"),WindowsScanner.parsePair("PAIR\taabbccddeeff\tQWlyUG9kcw=="));
+        eq(Map.entry("AA:BB:CC:DD:EE:FF",""),WindowsScanner.parsePair("PAIR\tAA-BB-CC-DD-EE-FF\t"));
+        for(String invalid:List.of("PAIR\t000000000000\t", "PAIR\tUNKNOWN\t","PAIR\tAABBCCDDEEFF\t!", "OBS\tAABBCCDDEEFF\t")){
+            try{WindowsScanner.parsePair(invalid);throw new AssertionError("invalid paired address accepted");}catch(IllegalArgumentException expected){}
+        }
+        Capture priority=new Capture();
+        priority.add(new Observation(100,"A","BLE","AA:BB:CC:DD:EE:FF","", -90,false,"","","",null,"","",""));
+        priority.add(new Observation(100,"B","BLE","AA:BB:CC:DD:EE:01","", -20,false,"","","",null,"","",""));
+        var ordered=priority.priorityTracks(true,Map.of("AA:BB:CC:DD:EE:FF","AirPods"),Set.of(),100);
+        eq(1,ordered.size());eq("A",ordered.get(0).latest.session());
+        eq(2,priority.priorityTracks(true,Map.of("AA:BB:CC:DD:EE:FF","AirPods"),Set.of("AA:BB:CC:DD:EE:01"),100).size());
+        System.out.println("PASS protocole associations Windows et filtrage capture");
         System.out.println("PASS protocole scanner Windows (données de test ; matériel non testé)");
     }
 }

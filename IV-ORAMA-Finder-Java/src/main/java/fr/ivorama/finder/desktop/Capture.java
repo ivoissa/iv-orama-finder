@@ -28,6 +28,10 @@ final class Capture {
     List<Observation> snapshot(){return List.copyOf(rows);}
     int size(){return rows.size();}
     int dropped(){return dropped;}
+    List<Track> priorityTracks(boolean filter,Map<String,String> names,Set<String> favorites,long now){
+        return tracks.values().stream().filter(t->DevicePriority.visible(t.latest,t.candidate,filter,names,favorites))
+            .sorted(Comparator.comparing((Track t)->t.latest,DevicePriority.order(names,favorites,now))).toList();
+    }
     List<Track> tracks(boolean filter){
         return tracks.values().stream().filter(t->!filter||t.candidate)
             .sorted(Comparator.comparingLong((Track t)->t.latest.epochMs()).reversed()).toList();

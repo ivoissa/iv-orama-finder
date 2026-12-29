@@ -14,7 +14,7 @@ final class WindowsScanner {
     private Thread worker;
     boolean supported(){return System.getProperty("os.name","").toLowerCase(Locale.ROOT).startsWith("windows");}
     synchronized boolean active(){return worker!=null;}
-    synchronized void start(Consumer<Observation> receive,Consumer<String> status,String scenario,String model){
+    synchronized void start(Consumer<Observation> receive,Consumer<String> status,Consumer<Map<String,String>> associations,String scenario,String model){
         if(!supported()){status.accept("Scan BLE direct réservé à Windows 10/11 ; utilise un CSV Android.");return;}
         if(worker!=null)return;
         cancelled=false;
@@ -40,11 +40,13 @@ final class WindowsScanner {
                 Thread watchdog=new Thread(()->{try{Thread.sleep(45000);if(watched.isAlive())watched.destroyForcibly();}catch(InterruptedException ignored){}});
                 watchdog.setDaemon(true);watchdog.start();
                 status.accept("Initialisation du scanner Windows…");
-                int accepted=0,invalid=0;String last="";
+                int accepted=0,invalid=0;String last=""; Map<String,String> pairs=new HashMap<>();boolean partial=false;
                 try(BufferedReader reader=process.inputReader(StandardCharsets.UTF_8)){
                     String line;
                     while(!cancelled&&(line=reader.readLine())!=null){
-                        if(line.equals("READY")){status.accept("BLE Windows en cours (30 s maximum)");continue;}
+                        if(line.equals("READY")){associations.accept(Map.copyOf(pairs));status.accept("BLE Windows en cours (30 s maximum) · "+pairs.size()+" adresses associées connues"+(partial?" (liste incomplète)":""));continue;}
+                        if(line.startsWith("PAIR\t")){try{var pair=parsePair(line);pairs.put(pair.getKey(),pair.getValue());}catch(RuntimeException ignored){}continue;}
+                        if(line.equals("PAIRS_UNAVAILABLE")){partial=true;status.accept("Associations Windows incomplètes ou indisponibles ; le scan continue.");continue;}
                         if(line.startsWith("OBS\t")){
                             try{receive.accept(parse(line,session,scenario,model));accepted++;}catch(RuntimeException e){invalid++;}
                         }else if(!line.isBlank())last=line.substring(0,Math.min(400,line.length()));
@@ -53,7 +55,7 @@ final class WindowsScanner {
                 int exit=process.waitFor();watchdog.interrupt();
                 if(cancelled)outcome="Scan arrêté.";
                 else if(exit!=0)outcome="Échec du scanner Windows ("+exit+"). "+last;
-                else outcome="Scan terminé : "+accepted+" annonces, "+invalid+" lignes non valides.";
+                else outcome="Scan terminé : "+accepted+" annonces, "+invalid+" lignes non valides · "+pairs.size()+" adresses associées connues"+(partial?" (liste incomplète).":".");
             }catch(Exception e){outcome="Scanner indisponible : "+e.getMessage();}
             finally{
                 if(process!=null&&process.isAlive())process.destroyForcibly();
@@ -65,6 +67,13 @@ final class WindowsScanner {
         worker.setDaemon(true);worker.start();
     }
     synchronized void stop(){cancelled=true;if(child!=null)child.destroyForcibly();}
+    static Map.Entry<String,String> parsePair(String line){
+        String[] f=line.split("\t",-1);
+        if(f.length!=3||!f[0].equals("PAIR"))throw new IllegalArgumentException("protocole association");
+        String address=DevicePriority.address(f[1]);
+        if(address.isEmpty())throw new IllegalArgumentException("adresse association invalide");
+        return Map.entry(address,new String(Base64.getDecoder().decode(f[2]),StandardCharsets.UTF_8));
+    }
     static Observation parse(String line,String session,String scenario,String model){
         String[] f=line.split("\t",-1);
         if(f.length!=9||!f[0].equals("OBS"))throw new IllegalArgumentException("protocole");

@@ -1,12 +1,32 @@
-# IV-ORAMA Finder — V1.0.1
+# IV-ORAMA Finder — V1.1.1
+
+## V1.1.1 — Retrouver plus vite ses appareils
+
+- Classement automatique : adresses réellement associées au système en premier, favoris ensuite, autres observations enfin. Dans chaque groupe, mesures de moins de 10 s puis RSSI décroissant ; signal inconnu en dernier à fraîcheur égale.
+- Repère vert **Associé** uniquement si l'adresse MAC de l'observation correspond exactement à une adresse fournie par le système. Nom mémorisé par le système si disponible. Un nom identique, la marque Apple ou la proximité ne sont jamais des preuves.
+- Étoile : mémoriser/retirer une adresse favorite (200 maximum), en stockage local persistant. Les favoris sont aussi inclus dans le filtre visuel activé par défaut avec les indices Apple et les appareils associés ; désactiver ce filtre pour afficher tous les appareils observés. Ni les favoris ni le filtre ne changent les mesures ou le CSV.
+- Les appareils associés mais non observés ne sont pas ajoutés artificiellement à la liste radio. Une adresse BLE peut changer, notamment avec un boîtier fermé. Une adresse mémorisée n'est pas une identité permanente ; aucun rapprochement automatique entre adresses différentes.
+- Aucun changement des formules, du moteur radio, des limites d'acquisition ou du format CSV.
+
+Android : la liste des associations est rafraîchie au plus toutes les 5 s au premier plan et lors d'un nouveau scan/reprise. Le bouton Appareils associés reste disponible. Les bips, vibrations, radar et calibration sont conservés. Appuyer sur l'étoile sans sélectionner le signal ; toucher la ligne pour revenir au radar. En cas d'autorisation manquante ou de Bluetooth désactivé, le classement par association est indisponible, sans bloquer l'affichage des observations précédentes.
+
+
+
+## V1.1.0 — Mode recherche
+
+1. Lance Scanner BLE, puis descends aux appareils observés et sélectionne un candidat. L'écran revient au radar. Le bouton Appareils associés permet de cibler une adresse exacte, sans fusionner avec une adresse BLE différente.
+2. Le radar montre une intensité relative et le RSSI filtré. Les bips du téléphone et les vibrations sont facultatifs. Ils s'arrêtent en l'absence de signal récent ou quand le scan s'arrête.
+3. La distance avant calibration est une simulation indicative avec A = -59 dBm et n = 3. Calibre la cible immobile : bouton Mesurer un point, 0,5 m, 1 m, 2 m, 5 m ; attends 6 s à chaque distance. Au moins 5 mesures valides sont exigées par point, puis 3 distances distinctes pour le calcul. Garde le même boîtier (ouvert/fermé), la même orientation et le même environnement. La calibration est en mémoire et réinitialisée si la cible ou le scénario change.
+4. Le mode expert révèle les données hexadécimales. Le CSV brut reste compatible avec 1.0.1. Les observations anciennes sont signalées ; le radar n'affiche pas de distance actuelle après l'arrêt du scan.
+5. Le scan BLE est continu tant que l'écran est au premier plan ; il s'arrête hors écran, à la demande ou en cas d'erreur. Le Classic reste limité à 30 s. La sélection seule ne prouve pas l'identité des AirPods.
 
 **Diagnostic Bluetooth local, en Java 17 — Samsung Galaxy Z Fold 5.**
 
 Cette première version cherche les signaux réellement reçus par Android. Elle ne contient ni mode de démonstration ni données radio simulées. Les références AirPods ci-dessous constituent un catalogue documentaire et une annotation manuelle de l'expérience, **pas** des signatures radio validées.
 
-## Nouveautés 1.0.1
+## Historique : diagnostic 1.0.1
 
-Statistiques descriptives (médiane, moyenne, minimum, maximum, nombre de mesures) sur les 60 valeurs récentes ; indication de signal ancien après 10 s et barre neutralisée ; gestion de révocation des permissions BLE. Les CSV restent compatibles avec IV-ORAMA Finder Java Desktop 1.0.1.
+Statistiques descriptives (médiane, moyenne, minimum, maximum, nombre de mesures) sur les 60 valeurs récentes ; indication de signal ancien après 10 s et barre neutralisée ; gestion de révocation des permissions BLE. Les CSV restent compatibles avec IV-ORAMA Finder Java Desktop.
 
 ## 1. Objectif et périmètre
 
@@ -33,7 +53,7 @@ L'application ne permet pas de choisir arbitrairement un modèle comme résultat
 
 ### Hors périmètre
 
-Pas de GPS, carte, position à distance, réveil des AirPods, sonnerie du boîtier, récupération de clés Apple, accès au réseau Localiser, décodage de protocoles Apple privés, identification permanente ou estimation de distance en mètres. Même un fabricant Apple annoncé est seulement une indication. Un signal peut être altéré/usurpé. L'appareil peut ne rien émettre en boîte fermée.
+Pas de GPS, carte, position à distance, réveil des AirPods, sonnerie du boîtier, récupération de clés Apple, accès au réseau Localiser, décodage complet de protocoles Apple privés ou identification permanente. Même un fabricant Apple annoncé est seulement une indication. Un signal peut être altéré/usurpé. L'appareil peut ne rien émettre en boîte fermée.
 
 ## 2. Prérequis
 
@@ -41,7 +61,7 @@ Pas de GPS, carte, position à distance, réveil des AirPods, sonnerie du boîti
 - JDK 17 complet (Gradle JDK : 17 ; pas uniquement un JRE).
 - Android SDK Platform 35, outils de compilation 35 disponibles.
 - Gradle 8.9.
-- Samsung Galaxy Z Fold 5, Android 13 / API 33 minimum.
+- Samsung Galaxy Z Fold 5 ou Galaxy S22 avec Android 13 / API 33 minimum.
 - Internet lors de la première synchronisation Gradle (dépôts Google et Maven Central). L'application installée n'en a pas besoin.
 
 Paramètres : compileSdk 35, targetSdk 34 (installation de développement locale, sans publication Play Store), minSdk 33. Native Android, sans AndroidX ni bibliothèque runtime tierce.
@@ -76,7 +96,7 @@ Aucun APK n'est fourni dans cette livraison : la compilation Android exige un SD
 ## 4. Utiliser l'application
 
 - Sélectionner la situation de test et éventuellement le modèle **manuellement**.
-- Appuyer sur **Scanner BLE**. Le scan est limité à 30 secondes, et s'arrête lorsque l'application quitte l'écran. Ne pas enchaîner les démarrages à répétition (Android peut les limiter).
+- Appuyer sur **Scanner BLE**. Le scan BLE est continu au premier plan ; appuie sur Arrêter après 30 secondes pour ce protocole. Il s'arrête lorsque l'application quitte l'écran. Ne pas enchaîner les démarrages à répétition (Android peut les limiter).
 - Sous « Appareils observés », désactiver le filtre si besoin. Celui-ci n'altère pas les données collectées.
 - Sélectionner un appareil pour obtenir ses valeurs, sa courbe et ses octets hexadécimaux. Une mesure n'est pas actualisée tant qu'aucune nouvelle annonce n'est reçue.
 - Tester **Scanner Classic** séparément ; le système termine normalement la découverte de lui-même. Éviter la découverte Classic en pleine écoute musicale ou communication Bluetooth.
@@ -102,7 +122,7 @@ Les observations restent temporairement dans le processus : 5 000 mesures récen
 
 Exemple : -50 dBm est 30 dB au-dessus de -80 dBm, soit un rapport de puissance reçue de 10^(30/10) = 1000. Cela ne signifie **pas** mille fois plus proche : obstacles, orientation, puissance d'émission, réflexions et radio ont un effet.
 
-Seuils illustratifs de V1.0 : signal très fort >= -50 dBm ; fort >= -65 ; faible >= -80 ; très faible en dessous. La barre applique un simple changement d'échelle linéaire entre -100 et -30 dBm, borné à 0–100 %. Ce n'est pas un pourcentage de proximité. Pas de modèle de distance à ce stade. Une ancienne valeur ne prouve pas que l'appareil est encore présent.
+Seuils illustratifs de V1.0 : signal très fort >= -50 dBm ; fort >= -65 ; faible >= -80 ; très faible en dessous. La barre applique un simple changement d'échelle linéaire entre -100 et -30 dBm, borné à 0–100 %. Ce n'est pas un pourcentage de proximité. Le nouveau modèle de distance est distinct de cette barre d'intensité. Une ancienne valeur ne prouve pas que l'appareil est encore présent.
 
 ## 6. Architecture
 
@@ -124,7 +144,7 @@ Sans Android Studio, avec un JDK 17 complet :
 - Windows PowerShell : `powershell -ExecutionPolicy Bypass -File scripts/test-core.ps1` (ou lancer le script selon ta politique habituelle)
 - Avec Gradle : `gradle :app:testDebugUnitTest`
 
-Sept groupes : catalogue, indices et hex, RSSI, limites et filtres, historique, export CSV et neutralisation des formules, statistiques descriptives. Les entrées artificielles sont strictement confinées aux tests ; aucun résultat fictif en production.
+Groupes historiques : catalogue, indices et hex, RSSI, limites et filtres, historique, export CSV et neutralisation des formules, statistiques descriptives. Les entrées artificielles sont strictement confinées aux tests ; aucun résultat fictif en production.
 
 Voir [protocole d'essais](docs/PROTOCOLE-TEST.md), [format CSV](docs/CSV.md), [feuille de route](docs/ROADMAP.md) et [rapport de validation](docs/VALIDATION.md).
 

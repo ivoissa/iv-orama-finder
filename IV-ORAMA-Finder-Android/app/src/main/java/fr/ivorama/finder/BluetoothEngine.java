@@ -69,8 +69,8 @@ final class BluetoothEngine {
                 registered=true;
                 if(!adapter.startDiscovery()) {stop("Découverte Classic refusée par Android.");return;}
             } else return;
-            main.postDelayed(timeout,30000);
-            status.accept(requested==Mode.BLE?"BLE en cours · 30 s maximum":"Discovery Classic en cours · 30 s maximum");
+            if(requested==Mode.CLASSIC) main.postDelayed(timeout,30000);
+            status.accept(requested==Mode.BLE?"BLE en continu · premier plan":"Discovery Classic en cours · 30 s maximum");
         } catch(SecurityException | IllegalStateException e) {
             stop("Bluetooth indisponible : "+e.getClass().getSimpleName());
         }
@@ -139,6 +139,14 @@ final class BluetoothEngine {
                 deviceName(device,intent.getStringExtra(BluetoothDevice.EXTRA_NAME)),rssi,false,"","","",null,"",scenario,declaredModel));
         }
     };
+    Map<String,String> bondedNames() {
+        Map<String,String> names=new HashMap<>();
+        if(adapter!=null && adapter.isEnabled()) for(BluetoothDevice device:adapter.getBondedDevices()){
+            String key=DevicePriority.address(device.getAddress());
+            if(!key.isEmpty())names.put(key,deviceName(device,null));
+        }
+        return names;
+    }
     List<String> bonded() {
         List<String> list=new ArrayList<>();
         if(adapter!=null && adapter.isEnabled()) for(BluetoothDevice device:adapter.getBondedDevices())

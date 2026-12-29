@@ -7,5 +7,7 @@ public class CoreTest {
     @Test public void limits(){CoreChecks.limits();}
     @Test public void history(){CoreChecks.history();}
     @Test public void stats(){CoreChecks.stats();}
+    @Test public void range(){CoreChecks.range();}
+    @Test public void priority(){CoreChecks.priority();}
     @Test public void csv()throws Exception{CoreChecks.csv();}
 }

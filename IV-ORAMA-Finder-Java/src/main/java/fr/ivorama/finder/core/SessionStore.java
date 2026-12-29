@@ -23,10 +23,11 @@ public final class SessionStore {
             track=new Track();
             devices.put(key,track);
         }
+        if(track.latest!=null && (!track.latest.session().equals(o.session()) || o.epochMs()-track.latest.epochMs()>10000)) {track.history.clear(); track.times.clear();}
         track.latest=o; track.count++;
         if (Diagnostics.validRssi(o.rssi())) {
-            if (track.history.size()==60) track.history.removeFirst();
-            track.history.addLast(o.rssi());
+            if (track.history.size()==60) {track.history.removeFirst();track.times.removeFirst();}
+            track.history.addLast(o.rssi());track.times.addLast(o.epochMs());
         }
     }
     public List<Observation> snapshot() {return List.copyOf(rows);}
@@ -44,6 +45,8 @@ public final class SessionStore {
         private Observation latest;
         private long count;
         private final ArrayDeque<Integer> history=new ArrayDeque<>();
+        private final ArrayDeque<Long> times=new ArrayDeque<>();
+        public List<Integer> recent(long since){List<Integer> result=new ArrayList<>();Iterator<Long> ts=times.iterator();for(int r:history)if(ts.next()>=since)result.add(r);return result;}
         public Observation latest() {return latest;}
         public long count() {return count;}
         public List<Integer> history() {return List.copyOf(history);}

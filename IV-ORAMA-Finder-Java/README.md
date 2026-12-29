@@ -1,4 +1,20 @@
-# IV-ORAMA Finder — Java Desktop 1.0.1
+# IV-ORAMA Finder — Java Desktop 1.1.1
+
+## V1.1.1 — Retrouver plus vite ses appareils
+
+- Classement automatique : adresses réellement associées au système en premier, favoris ensuite, autres observations enfin. Dans chaque groupe, mesures de moins de 10 s puis RSSI décroissant ; signal inconnu en dernier à fraîcheur égale.
+- Repère vert **Associé** uniquement si l'adresse MAC de l'observation correspond exactement à une adresse fournie par le système. Nom mémorisé par le système si disponible. Un nom identique, la marque Apple ou la proximité ne sont jamais des preuves.
+- Étoile : mémoriser/retirer une adresse favorite (200 maximum), en stockage local persistant. Les favoris sont aussi inclus dans le filtre visuel activé par défaut avec les indices Apple et les appareils associés ; désactiver ce filtre pour afficher tous les appareils observés. Ni les favoris ni le filtre ne changent les mesures ou le CSV.
+- Les appareils associés mais non observés ne sont pas ajoutés artificiellement à la liste radio. Une adresse BLE peut changer, notamment avec un boîtier fermé. Une adresse mémorisée n'est pas une identité permanente ; aucun rapprochement automatique entre adresses différentes.
+- Aucun changement des formules, du moteur radio, des limites d'acquisition ou du format CSV.
+
+Bureau : lors du scan Windows, le pont WinRT tente de lire les associations BLE et Classic du PC avant le scan (deux requêtes avec un maximum de 2,5 s chacune ; mode dégradé si échec). Il ne lit pas les associations Android. Un CSV importé ne contient pas les associations du téléphone : seules les adresses favorites peuvent être reconnues sans scan Windows. Le tri par priorité est le défaut ; cliquer sur un en-tête du tableau permet toujours un tri manuel. Un nouveau scan ou import rétablit le tri par défaut. Sélectionner une ligne puis ★ Favori pour mémoriser l'adresse. Les bips et vibrations restent spécifiques à Android.
+
+
+
+## V1.1.0 — Estimation et calibration
+
+Sélectionne une série : le panneau montre RSSI filtré, intensité, distance indicative et intervalle empirique. Une valeur ancienne est étiquetée historique. Pour calibrer, réalise des captures séparées à distance fixe et connue (0,5 / 1 / 2 / 5 m) sur le même appareil et le même scénario. Sélectionne chacune à son tour et clique Calibrer série ; au moins 5 mesures par série et 3 distances distinctes sont nécessaires. La calibration est en mémoire. Les scans Windows restent limités à 30 s ; l'import CSV permet aussi d'étudier les mesures Android. Le radar et les bips/vibrations sont réservés à Android.
 
 Application Java 17 de bureau (Swing), destinée à accompagner Android sur le Galaxy Z Fold 5. Deux voies : capturer les annonces BLE sous Windows via le système WinRT **ou** importer les observations CSV Android (Windows, Linux, macOS). Aucun serveur, aucune donnée fictive dans l'exécution normale.
 
@@ -26,7 +42,7 @@ L'interface sombre colorée comporte le tableau triable des appareils, le détai
 
 - Exporter un fichier CSV depuis IV-ORAMA Finder Android.
 - Cliquer **Importer CSV**, choisir le CSV d'origine. En cas de succès il remplace la capture courante. L'import est limité à 64 Mio et 100 000 mesures.
-- Le filtre Apple/AirPods agit uniquement sur les séries affichées ; une série est candidate si au moins une de ses observations avait un indice. Cliquer sur une série pour consulter **la dernière mesure**, le détail brut et la courbe des 60 derniers RSSI valides. Une ancienne valeur est marquée comme telle ; elle ne signifie pas que l'appareil est présent.
+- Le filtre agit uniquement sur les séries affichées : indices Apple/AirPods, adresses associées connues ou favorites. Une série est candidate Apple si au moins une de ses observations avait un indice. Cliquer sur une série pour consulter **la dernière mesure**, le détail brut et la courbe des 60 derniers RSSI valides. Une ancienne valeur est marquée comme telle ; elle ne signifie pas que l'appareil est présent.
 - Exporter les données avec **Exporter CSV**. Les adresses radio sont privées, éviter leur diffusion. Le stockage est en mémoire (100 000 mesures au maximum ; les nouvelles sont refusées au-delà). Le CSV est compatible avec celui d'Android. Les champs neutralisés contre les formules CSV restent neutralisés lors de l'import.
 
 ### Termes mathématiques
@@ -35,7 +51,7 @@ L'interface sombre colorée comporte le tableau triable des appareils, le détai
 - **Moyenne** : somme des valeurs divisée par leur nombre.
 - **Médiane** : valeur centrale des données triées, ou moyenne des deux données centrales ; souvent plus robuste que la moyenne face aux valeurs extrêmes.
 - **Minimum / maximum** : les deux extrêmes des observations.
-- Ces statistiques décrivent les 60 valeurs récentes valides, pas une distance physique. Des obstacles, l'orientation ou le boîtier modifient le signal.
+- Ces statistiques décrivent les 60 valeurs récentes valides, pas une distance mesurée directement. Des obstacles, l'orientation ou le boîtier modifient le signal.
 
 ## Recompiler avec JDK 17
 
