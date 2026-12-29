@@ -61,7 +61,9 @@ final class AssociatedHistoryStore {
         }catch(RuntimeException ignored){}
         return false;
     }
-    private static AssociatedHistory.Fix lastFix(Context c,long when,long elapsed,boolean foreground,long generation){
+    private static AssociatedHistory.Fix lastFix(
+            Context c, long when, long elapsed,
+            boolean foreground) {
         if(!allowed(c,Manifest.permission.ACCESS_COARSE_LOCATION)&&!allowed(c,Manifest.permission.ACCESS_FINE_LOCATION))return null;
         if(!foreground&&!allowed(c,Manifest.permission.ACCESS_BACKGROUND_LOCATION))return null;
         LocationManager manager=c.getSystemService(LocationManager.class);
