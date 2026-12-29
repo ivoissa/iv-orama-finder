@@ -291,6 +291,28 @@ public final class CoreChecks {
         equal(AssociatedHistory.MAX_DEVICES,h.entries().size());equal(null,h.get(a));equal(h.entries(),AssociatedHistory.decode(h.encode()).entries());
         h.clear();equal(0,AssociatedHistory.decode(h.encode()).entries().size());
     }
+    public static void favoriteHistory(){
+        var h=new AssociatedHistory();String a="AA:BB:CC:DD:EE:01",b="AA:BB:CC:DD:EE:02";
+        long t=1_000_000;
+        var seen=AssociatedHistory.Kind.SEEN;var connected=AssociatedHistory.Kind.CONNECTED;var disconnected=AssociatedHistory.Kind.DISCONNECTED;
+        var fix=new AssociatedHistory.Fix(48,2,12,t-100);
+        yes(!h.record(false,false,a,"Favori sans accord",seen,t,fix));equal(0,h.entries().size());
+        yes(!h.record(false,true,a,"Favori avec accord",connected,t,fix));
+        yes(!h.record(false,true,a,"Favori avec accord",disconnected,t,fix));
+        yes(!h.record(false,true,"invalid","Nom",seen,t,fix));
+        yes(h.record(false,true,a,"AirPods",seen,t,fix));equal(0L,h.get(a).connected());equal(0L,h.get(a).disconnected());
+        equal(t,h.get(a).seen());equal(fix,h.get(a).located().fix());
+        yes(!h.record(false,true,a,"AirPods",seen,t+59999,null));
+        yes(h.record(false,true,a,"AirPods",seen,t+60000,null));equal(t,h.get(a).located().eventMs());
+        yes(!h.record(false,false,a,"Accord révoqué",seen,t+120000,null));
+        yes(!h.record(false,false,b,"Même nom AirPods",seen,t+120000,null));equal(null,h.get(b));
+        yes(h.record(true,false,b,"Watch",connected,t+1,fix));yes(h.record(true,false,b,"Watch",disconnected,t+2,null));
+        equal(h.entries(),AssociatedHistory.decode(h.encode()).entries());
+        for(var kind:AssociatedHistory.Kind.values()){
+            yes(AssociatedHistory.eligible(true,false,kind));yes(!AssociatedHistory.eligible(false,false,kind));
+            equal(kind==seen,AssociatedHistory.eligible(false,true,kind));
+        }
+    }
     public static void main(String[] args)throws Exception{
         models();System.out.println("PASS catalogue des 8 références");
         evidence();System.out.println("PASS indices et hexadécimal");
@@ -308,6 +330,7 @@ public final class CoreChecks {
         displayLimit();System.out.println("PASS limite distincte, sélection, favoris, expert et données intactes");
         proximityFeedback();System.out.println("PASS retour sonore dès 1 RSSI, fraîcheur et cadence monotone");
         associatedHistory();System.out.println("PASS historique associé, limites, cache position, ordre, persistance et effacement");
-        System.out.println("16 groupes de tests réussis.");
+        favoriteHistory();System.out.println("PASS favoris autorisés à la détection seulement, révocation, adresse exacte, limitation et persistance");
+        System.out.println("17 groupes de tests réussis.");
     }
 }

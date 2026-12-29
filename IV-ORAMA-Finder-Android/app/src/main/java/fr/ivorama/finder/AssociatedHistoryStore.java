@@ -12,12 +12,27 @@ import java.util.*;
 
 /** Private preference storage; event-driven and no active location request. */
 final class AssociatedHistoryStore {
-    private static final String PREFS="associated-history-v1", KEY="entries", ENABLED="enabled", GENERATION="generation";
+    private static final String PREFS="associated-history-v1", KEY="entries", ENABLED="enabled", GENERATION="generation", FAVORITES="favorite-history-v1";
     private static final Object LOCK=new Object();
     private AssociatedHistoryStore(){}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static boolean enabled(Context c){return prefs(c).getBoolean(ENABLED,false);}
     static long generation(Context c){return prefs(c).getLong(GENERATION,0);}
+    // Separate opt-in list. Legacy favorites are not automatically authorized.
+    static Set<String> favoriteHistory(Context c){
+        synchronized(LOCK){return Set.copyOf(DevicePriority.decodeFavorites(prefs(c).getString(FAVORITES,"")));}
+    }
+    static boolean setFavoriteHistory(Context c,String address,boolean on){
+        String key=DevicePriority.address(address);if(key.isEmpty())return false;
+        synchronized(LOCK){
+            Set<String> keys=DevicePriority.decodeFavorites(prefs(c).getString(FAVORITES,""));
+            if(keys.contains(key)==on)return true;
+            if(on&&keys.size()>=DevicePriority.FAVORITE_LIMIT)return false;
+            if(on)keys.add(key);else keys.remove(key);
+            // Invalidates all in-flight observations when consent is changed.
+            return prefs(c).edit().putString(FAVORITES,DevicePriority.encodeFavorites(keys)).putLong(GENERATION,generation(c)+1).commit();
+        }
+    }
     static boolean allowed(Context c,String permission){return c.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
     static boolean setEnabled(Context c,boolean on){
         synchronized(LOCK){
@@ -36,15 +51,22 @@ final class AssociatedHistoryStore {
     }
     static boolean clear(Context c){synchronized(LOCK){return prefs(c).edit().remove(KEY).putLong(GENERATION,generation(c)+1).commit();}}
     static boolean record(Context c,boolean bonded,String address,String name,AssociatedHistory.Kind kind,long when,long elapsed,boolean foreground,long generation){
-        if(!bonded||!enabled(c))return false;
+        return record(c,bonded,false,address,name,kind,when,elapsed,foreground,generation);
+    }
+    static boolean record(Context c,boolean bonded,boolean manualFavorite,String address,String name,AssociatedHistory.Kind kind,long when,long elapsed,boolean foreground,long generation){
+        if(!enabled(c))return false;
         synchronized(LOCK){
             if(!enabled(c)||generation(c)!=generation)return false;
             try{
+                String key=DevicePriority.address(address);
+                // Only an explicit consent for this exact address, and only for manual sightings.
+                boolean favorite=manualFavorite&&kind==AssociatedHistory.Kind.SEEN&&!key.isEmpty()&&favoriteHistory(c).contains(key);
+                if(!AssociatedHistory.eligible(bonded,favorite,kind))return false;
                 var history=AssociatedHistory.decode(prefs(c).getString(KEY,""));
                 var old=history.get(address);
                 if(old!=null&&(when<=old.time(kind)||kind==AssociatedHistory.Kind.SEEN&&old.seen()>0&&when-old.seen()<AssociatedHistory.SEEN_INTERVAL_MS))return false;
                 var fix=lastFix(c,when,elapsed,foreground);
-                if(!history.record(bonded,address,name,kind,when,fix))return false;
+                if(!history.record(bonded,favorite,address,name,kind,when,fix))return false;
                 return prefs(c).edit().putString(KEY,history.encode()).commit();
             }catch(RuntimeException e){android.util.Log.w("FinderHistory","History write unavailable ("+e.getClass().getSimpleName()+")");return false;}
         }
@@ -61,9 +83,7 @@ final class AssociatedHistoryStore {
         }catch(RuntimeException ignored){}
         return false;
     }
-    private static AssociatedHistory.Fix lastFix(
-            Context c, long when, long elapsed,
-            boolean foreground) {
+    private static AssociatedHistory.Fix lastFix(Context c,long when,long elapsed,boolean foreground){
         if(!allowed(c,Manifest.permission.ACCESS_COARSE_LOCATION)&&!allowed(c,Manifest.permission.ACCESS_FINE_LOCATION))return null;
         if(!foreground&&!allowed(c,Manifest.permission.ACCESS_BACKGROUND_LOCATION))return null;
         LocationManager manager=c.getSystemService(LocationManager.class);

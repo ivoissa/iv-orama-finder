@@ -3,7 +3,7 @@ package fr.ivorama.finder.core;
 import java.io.*;
 import java.util.*;
 
-/** Locally persisted latest events, restricted to system-confirmed bonded addresses. */
+/** Locally persisted latest events, restricted to confirmed bonds or individually authorized favorite sightings. */
 public final class AssociatedHistory {
     public static final int MAX_DEVICES=200;
     public static final long MAX_FIX_AGE_MS=120_000L, SEEN_INTERVAL_MS=60_000L;
@@ -29,10 +29,16 @@ public final class AssociatedHistory {
     public Entry get(String address){return entries.get(DevicePriority.address(address));}
     public void clear(){entries.clear();}
     public boolean remove(String address){return entries.remove(DevicePriority.address(address))!=null;}
-    /** A false or unavailable bond check is never accepted. Unknown/favorite alone is insufficient. */
+    /** A favorite can authorize only a manual-scan SEEN event, never an ACL connection. */
+    public static boolean eligible(boolean bonded,boolean favoriteOptIn,Kind kind){
+        return kind!=null&&(bonded||favoriteOptIn&&kind==Kind.SEEN);
+    }
     public boolean record(boolean bonded,String address,String name,Kind kind,long eventMs,Fix fix){
+        return record(bonded,false,address,name,kind,eventMs,fix);
+    }
+    public boolean record(boolean bonded,boolean favoriteOptIn,String address,String name,Kind kind,long eventMs,Fix fix){
         String key=DevicePriority.address(address);
-        if(!bonded||key.isEmpty()||kind==null||eventMs<=0)return false;
+        if(!eligible(bonded,favoriteOptIn,kind)||key.isEmpty()||eventMs<=0)return false;
         Entry old=entries.get(key);
         if(old!=null&&eventMs<=old.time(kind))return false;
         if(old!=null&&kind==Kind.SEEN&&old.seen()>0&&eventMs-old.seen()<SEEN_INTERVAL_MS)return false;

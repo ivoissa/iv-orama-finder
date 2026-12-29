@@ -1,4 +1,14 @@
-# IV-ORAMA Finder — V1.2.0
+# IV-ORAMA Finder — V1.2.1
+
+## V1.2.1 — Historique des favoris autorisés et compilation corrigée
+
+- Les associations réelles restent enregistrées comme dans V1.2.0, après activation de l'historique général.
+- Dans Ajouter/Modifier le favori (☆/✎), cocher « Mémoriser la dernière position connue » pour autoriser individuellement les détections BLE. Les anciens favoris restent désactivés pour l'historique jusqu'à accord explicite. L'appareil doit être reconnu par son adresse exacte. L'historique général doit aussi être activé.
+- Favori non associé : seulement pendant un scan BLE manuel déjà lancé, une écriture au maximum par minute et par adresse. Pas de connexions/déconnexions supposées, pas de scan hors écran, pas de GPS permanent ni nouvelle permission. Si aucun cache de localisation récent n'est disponible, date seule.
+- Décocher ou retirer un favori révoque ses futures mémorisations en tant que favori ; les anciens lieux restent consultables jusqu'à effacement. Un appareil réellement associé peut rester suivi par l'historique des associés. La pause générale arrête toutes les nouvelles écritures.
+- Signature lastFix corrigée (4 paramètres). Contrôle de compilation Java sur les 19 sources avec doubles API isolés, en complément des tests Java purs. Aucun vrai SDK Android disponible ici : APK non compilé. Sur Windows, scripts/check-android-types.ps1 permet de compiler contre le SDK Android 35 installé ; Build APK dans Android Studio valide ensuite le projet complet.
+- VersionCode 9 ; aucune modification du moteur radio, des bips, des limites d'affichage, du CSV ni de la calibration. Voir docs/VALIDATION-V1.2.1.md.
+
 
 ## V1.2.0 — Dernière connexion et position connue (Android)
 

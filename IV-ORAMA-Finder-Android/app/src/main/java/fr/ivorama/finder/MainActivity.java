@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private Switch filter;
     private int displayLimit=DirectoryLimit.DEFAULT;
     private boolean historyEnabled;
+    private Set<String> favoriteHistory=Set.of();
     private final Map<String,Long> historyAttempts=new HashMap<>();
     private TextView historyStatus;
     private TextView displayCount, audioStatus;
@@ -79,6 +80,7 @@ public final class MainActivity extends Activity {
         var prefs=getPreferences(MODE_PRIVATE);
         displayLimit=DirectoryLimit.normalize(prefs.getInt("display-limit-v1",DirectoryLimit.DEFAULT));
         favorites=FavoriteBook.load(prefs.getString("favorites-v1",""),a->prefs.getString(FavoriteBook.aliasKey(a),""));
+        reloadFavoriteHistory();
         build();
         setStatus(engine.available()?"Prêt · Lance le scan BLE.":"Bluetooth non disponible sur ce téléphone.");
     }
@@ -116,7 +118,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         root=vertical();root.setPadding(dp(16),dp(14),dp(16),dp(28));scroll.addView(root);setContentView(scroll);
         add(root,heading("IV-ORAMA Finder",28,INK),0);
-        add(root,label("V1.2.0 · Recherche de proximité",14,TEAL),4);
+        add(root,label("V1.2.1 · Recherche de proximité",14,TEAL),4);
         LinearLayout search=panel();add(root,search,12);
         ble=button("Scanner BLE",TEAL,()->requestScan(BluetoothEngine.Mode.BLE));
         stop=button("Arrêter",YELLOW,()->engine.stop("Scan arrêté."));pair(search,ble,stop);
@@ -139,7 +141,7 @@ public final class MainActivity extends Activity {
         discovery=panel();add(root,discovery,12);
         add(discovery,heading("Mes appareils",21,INK),0);
         associationStatus=label("",13,MUTED);add(discovery,associationStatus,4);
-        add(discovery,button("Historique des associés",BLUE,this::showHistory),4);
+        add(discovery,button("Historique de mes appareils",BLUE,this::showHistory),4);
         historyStatus=label("",12,MUTED);add(discovery,historyStatus,1);refreshHistoryStatus();
         refreshBonded=button("Lire les associations",BLUE,this::requestAssociations);add(discovery,refreshBonded,4);
         add(discovery,label("Les favoris mémorisent une adresse qui peut changer.",12,MUTED),4);
@@ -285,7 +287,7 @@ public final class MainActivity extends Activity {
     }
     private void refreshHistoryStatus(){
         if(historyStatus==null)return;
-        String state=historyEnabled?"Historique activé · associés uniquement":"Historique désactivé";
+        String state=historyEnabled?"Historique activé · associés + "+favoriteHistory.size()+" favori(s) autorisé(s)":"Historique désactivé";
         if(historyEnabled&&!granted(Manifest.permission.BLUETOOTH_CONNECT))state+=" · autorisation Bluetooth nécessaire";
         historyStatus.setText(state);
     }
@@ -296,23 +298,28 @@ public final class MainActivity extends Activity {
         boolean ok=AssociatedHistoryStore.setEnabled(this,on);
         historyEnabled=AssociatedHistoryStore.enabled(this);historyAttempts.clear();refreshHistoryStatus();
         if(!ok)Toast.makeText(this,"Modification de l'historique indisponible.",Toast.LENGTH_LONG).show();
-        else Toast.makeText(this,on?"Historique activé pour les appareils associés.":"Historique en pause.",Toast.LENGTH_SHORT).show();
+        else Toast.makeText(this,on?"Historique activé pour les associés et favoris autorisés.":"Historique en pause.",Toast.LENGTH_SHORT).show();
     }
     private void recordAssociatedSeen(Observation o){
-        if(!historyEnabled||!running||!"BLE".equals(o.transport()))return;
+        if(!historyEnabled||!running||engine.mode()!=BluetoothEngine.Mode.BLE||!"BLE".equals(o.transport()))return;
         String key=DevicePriority.address(o.address());
-        if(key.isEmpty()||!systemDevices.isBonded(key))return;
+        if(key.isEmpty())return;
+        boolean bonded=systemDevices.isBonded(key);
+        boolean opted=favorites.contains(key)&&favoriteHistory.contains(key);
+        if(!AssociatedHistory.eligible(bonded,opted,AssociatedHistory.Kind.SEEN))return;
         long elapsed=SystemClock.elapsedRealtime();
         Long last=historyAttempts.get(key);
         if(last!=null&&elapsed>=last&&elapsed-last<AssociatedHistory.SEEN_INTERVAL_MS)return;
         if(historyAttempts.size()>=200&&!historyAttempts.containsKey(key))historyAttempts.clear();
         historyAttempts.put(key,elapsed);
         long eventElapsed=SystemClock.elapsedRealtimeNanos(),when=o.epochMs(),generation=AssociatedHistoryStore.generation(this);
-        String name=bondedNames.getOrDefault(key,o.name());
+        String name=favorites.displayName(key,bondedNames.get(key),o.name());
         if(systemWorker.isShutdown())return;
         try{systemWorker.execute(()->{
-            if(AssociatedHistoryStore.enabled(this)&&AssociatedHistoryStore.isBonded(this,key))
-                AssociatedHistoryStore.record(this,true,key,name,AssociatedHistory.Kind.SEEN,when,eventElapsed,AssociatedHistoryReceiver.foreground,generation);
+            if(!AssociatedHistoryStore.enabled(this))return;
+            // Do not query bond state for an opted-in non-associated favorite.
+            boolean confirmedBond=bonded&&AssociatedHistoryStore.isBonded(this,key);
+            AssociatedHistoryStore.record(this,confirmedBond,opted,key,name,AssociatedHistory.Kind.SEEN,when,eventElapsed,AssociatedHistoryReceiver.foreground,generation);
         });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     private static String historyDate(long epoch){
@@ -332,7 +339,7 @@ public final class MainActivity extends Activity {
         boolean foreground=granted(Manifest.permission.ACCESS_COARSE_LOCATION)||granted(Manifest.permission.ACCESS_FINE_LOCATION);
         if(!foreground){
             new AlertDialog.Builder(this).setTitle("Mémoriser une position")
-                .setMessage("Finder lit uniquement une position récente déjà en cache lorsque ton appareil associé se connecte, se déconnecte ou est détecté. Aucun GPS permanent. Tu peux conserver seulement les dates.")
+                .setMessage("Finder lit uniquement une position récente déjà en cache lorsque ton appareil associé se connecte, se déconnecte ou est détecté, ou lorsqu’un favori autorisé est détecté pendant ton scan. Aucun GPS permanent. Tu peux conserver seulement les dates.")
                 .setNegativeButton("Annuler",null).setPositiveButton("Autoriser",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},HISTORY_LOCATION)).show();
         }else if(!granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)){
             String option=getPackageManager().getBackgroundPermissionOptionLabel().toString();
@@ -345,9 +352,9 @@ public final class MainActivity extends Activity {
     private void showHistory(){
         LinearLayout content=vertical();content.setPadding(dp(16),dp(10),dp(16),dp(10));
         ScrollView viewport=new ScrollView(this);viewport.addView(content);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Historique des associés").setView(viewport).setPositiveButton("Fermer",null).create();
-        add(content,label(historyEnabled?"Enregistrement activé · uniquement appareils associés":"Enregistrement en pause",15,INK),0);
-        add(content,label("Les dates sont celles des événements reçus. La position est celle du téléphone, issue du cache Android (âge maximal : 2 min). Les détections BLE sont mémorisées au plus une fois par minute pendant un scan manuel.",12,MUTED),4);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Historique de mes appareils").setView(viewport).setPositiveButton("Fermer",null).create();
+        add(content,label(historyEnabled?"Enregistrement activé · associés et favoris autorisés":"Enregistrement en pause",15,INK),0);
+        add(content,label("Les dates sont celles des événements reçus. La position est celle du téléphone, issue du cache Android (âge maximal : 2 min). Les favoris autorisés sont enregistrés uniquement pendant un scan BLE manuel, au plus une fois par minute. Les connexions et déconnexions restent réservées aux associés.",12,MUTED),4);
         add(content,button(historyEnabled?"Mettre en pause":"Activer l'historique",historyEnabled?YELLOW:TEAL,()->{dialog.dismiss();toggleHistory(!historyEnabled);}),4);
         boolean location=granted(Manifest.permission.ACCESS_COARSE_LOCATION)||granted(Manifest.permission.ACCESS_FINE_LOCATION);
         String locationState=granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)?"Position hors écran autorisée":location?"Position autorisée uniquement au premier plan":"Position non autorisée · dates seules";
@@ -355,10 +362,12 @@ public final class MainActivity extends Activity {
         if(!granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))add(content,button(location?"Autoriser la position hors écran":"Autoriser la position",BLUE,()->{dialog.dismiss();historyLocationPermission();}),4);
         try{
             var history=AssociatedHistoryStore.read(this);
-            if(history.entries().isEmpty())add(content,label("Aucun événement enregistré. Une connexion future pourra alimenter cet historique.",14,MUTED),8);
+            if(history.entries().isEmpty())add(content,label("Aucun événement enregistré. Une connexion future ou un scan BLE pourra alimenter cet historique.",14,MUTED),8);
             for(var entry:history.entries()){
                 LinearLayout item=panel();add(content,item,8);
                 add(item,heading(favorites.displayName(entry.address(),entry.name(),""),16,INK),0);
+                if(favoriteHistory.contains(entry.address()))add(item,label("★ Favori autorisé · détections BLE",12,YELLOW),2);
+                else if(!systemDevices.isBonded(entry.address()))add(item,label("Historique mémorisé · association non confirmée actuellement",12,MUTED),2);
                 add(item,label("Connexion reçue : "+historyDate(entry.connected())+"\nDéconnexion reçue : "+historyDate(entry.disconnected())+"\nDétection BLE mémorisée : "+historyDate(entry.seen()),13,INK),4);
                 if(entry.located()!=null){
                     var l=entry.located();var f=l.fix();
@@ -378,12 +387,25 @@ public final class MainActivity extends Activity {
         }),10);
         dialog.show();
     }
-    private void saveFavorites(String changed){
+    private void reloadFavoriteHistory(){
+        Set<String> keys=new HashSet<>(AssociatedHistoryStore.favoriteHistory(this));
+        keys.retainAll(favorites.addresses());
+        favoriteHistory=Set.copyOf(keys);
+    }
+    private boolean changeFavoriteHistory(String address,boolean on){
+        boolean ok=AssociatedHistoryStore.setFavoriteHistory(this,address,on);
+        reloadFavoriteHistory();historyAttempts.remove(DevicePriority.address(address));refreshHistoryStatus();
+        if(!ok)Toast.makeText(this,"Réglage d'historique non enregistré.",Toast.LENGTH_LONG).show();
+        return ok;
+    }
+    private boolean saveFavorites(String changed){
         var editor=getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",favorites.legacy());
         String key=DevicePriority.address(changed);
         if(favorites.contains(key))editor.putString(FavoriteBook.aliasKey(key),favorites.alias(key));
         else editor.remove(FavoriteBook.aliasKey(key));
-        editor.apply();dirty=true;render();
+        boolean saved=editor.commit();dirty=true;render();
+        if(!saved)Toast.makeText(this,"Écriture du favori non confirmée.",Toast.LENGTH_LONG).show();
+        return saved;
     }
     private void editFavorite(DeviceDirectory.Row<SessionStore.Track> row){
         String address=row.address();if(DevicePriority.address(address).isEmpty())return;
@@ -395,12 +417,24 @@ public final class MainActivity extends Activity {
         LinearLayout content=vertical();content.setPadding(dp(20),dp(8),dp(20),0);
         add(content,label("Nom personnalisé (facultatif, 48 caractères). Il ne prouve pas l'identité de l'appareil.",13,MUTED),0);
         add(content,name,4);
+        CheckBox remember=new CheckBox(this);
+        remember.setText("Mémoriser la dernière position connue");
+        remember.setTextColor(INK);remember.setChecked(existing&&favoriteHistory.contains(address));
+        add(content,remember,4);
+        add(content,label("Uniquement pendant un scan BLE manuel, si l’historique général est activé. Aucun scan supplémentaire. Décoche pour arrêter les futures mémorisations.",12,MUTED),2);
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(existing?"Modifier le favori":"Ajouter aux favoris").setView(content)
             .setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",(d,w)->{
-                if(favorites.put(address,name.getText().toString()))saveFavorites(address);
-                else Toast.makeText(this,"Limite de 200 favoris atteinte.",Toast.LENGTH_SHORT).show();
+                // Revoke first, before any edit that turns consent off. Never authorize a failed favorite save.
+                if(!remember.isChecked()&&!changeFavoriteHistory(address,false))return;
+                if(favorites.put(address,name.getText().toString())){
+                    boolean saved=saveFavorites(address);
+                    if(saved&&remember.isChecked())changeFavoriteHistory(address,true);
+                    dirty=true;render();
+                    if(saved&&remember.isChecked()&&!historyEnabled)
+                        Toast.makeText(this,"Active aussi l’historique général dans Mes appareils.",Toast.LENGTH_LONG).show();
+                }else Toast.makeText(this,"Limite de 200 favoris atteinte.",Toast.LENGTH_SHORT).show();
             });
-        if(existing)dialog.setNeutralButton("Retirer",(d,w)->{favorites.remove(address);saveFavorites(address);});
+        if(existing)dialog.setNeutralButton("Retirer",(d,w)->{if(changeFavoriteHistory(address,false)){favorites.remove(address);saveFavorites(address);}});
         dialog.show();
     }
     private void selectRow(DeviceDirectory.Row<SessionStore.Track> row){
@@ -473,7 +507,7 @@ public final class MainActivity extends Activity {
         LinearLayout actions=horizontal();
         String state=active?"Détecté":row.observed()?"Non détecté actuellement · "+age(o):"Non détecté";
         if(systemDevices.isBonded(row.address())||systemDevices.isConnected(row.address()))state=systemDevices.label(row.address())+" · "+state;
-        TextView mark=label((favorite?"★ Favori · ":"")+state,12,row.group()==DeviceDirectory.Group.ASSOCIATED?TEAL:favorite?YELLOW:MUTED);
+        TextView mark=label((favorite?(favoriteHistory.contains(row.address())?"★ Favori · historique autorisé · ":"★ Favori · "):"")+state,12,row.group()==DeviceDirectory.Group.ASSOCIATED?TEAL:favorite?YELLOW:MUTED);
         actions.addView(mark,new LinearLayout.LayoutParams(0,-2,1));
         Button star=button(favorite?"✎":"☆",favorite?YELLOW:BLUE,()->editFavorite(row));
         star.setContentDescription(favorite?"Renommer ou retirer le favori":"Ajouter aux favoris");
@@ -651,7 +685,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{if(!isDestroyed())setStatus(resultMessage);});
         },"finder-export").start();
     }
-    @Override protected void onResume(){super.onResume();AssociatedHistoryReceiver.foreground=true;historyEnabled=AssociatedHistoryStore.enabled(this);refreshHistoryStatus();}
+    @Override protected void onResume(){super.onResume();AssociatedHistoryReceiver.foreground=true;historyEnabled=AssociatedHistoryStore.enabled(this);reloadFavoriteHistory();refreshHistoryStatus();}
     @Override protected void onPause(){AssociatedHistoryReceiver.foreground=false;super.onPause();}
     @Override protected void onStart(){super.onStart();lastBondRefresh=-5000;running=true;dirty=true;handler.post(refresh);}
     @Override protected void onStop(){running=false;systemGeneration++;systemReading=false;if(collecting){calibrationGeneration++;collecting=false;calText.setText("Mesure interrompue hors écran.");}handler.removeCallbacks(refresh);if(engine.mode()!=BluetoothEngine.Mode.NONE)engine.stop("Scan arrêté : application hors écran.");releaseTone();pulseGate.reset();testFeedbackUntil=0;lastAudioResult="";super.onStop();}
