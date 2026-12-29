@@ -1,4 +1,14 @@
-# IV-ORAMA Finder — V1.1.3
+# IV-ORAMA Finder — V1.1.4
+
+## V1.1.4 — Liste limitée et retour sonore
+
+- Dans la liste, choix mémorisé : 5, 10 (défaut), 20, 30, 50, 100 ou Tous. La limite concerne les adresses observées distinctes, dans l'ordre des sections puis de la priorité existante. Les appareils mémorisés sans observation restent visibles en supplément ; en mode expert, les séries de la même adresse restent distinctes. Une cible sélectionnée réserve sa place, même hors du classement courant.
+- Aucun changement des limites d'acquisition, mesures, favoris, formats CSV ou calculs d'estimation.
+- Bouton Tester le bip, utilisable même sans scan ni cible. Vérifier le volume média et la sortie audio (haut-parleur ou casque). Le flux média est contrôlé avec les touches du téléphone ; le niveau interne du générateur passe de 40 à 70 %, sans modifier automatiquement le volume système. Le retour signale volume nul, refus de démarrer ou exception Android. « Bip envoyé » ne garantit pas que le son est audible.
+- Le retour sonore et haptique peut démarrer à la première mesure RSSI valide de la cible, récente de moins de 5 s et issue du scan courant. La distance conserve le minimum de trois mesures, et le bip utilise ensuite le RSSI filtré. La cadence est inchangée (400–1800 ms nominal), calculée sur l'horloge monotone. Le bip dure jusqu'à 120 ms (anciennement 70 ms), le test jusqu'à 180 ms. Pas de bip de recherche en arrière-plan, après arrêt ou sur historique.
+- VersionCode 7, applicationId et stockage des favoris inchangés. Pour conserver les données, installer en mise à jour avec la même signature.
+- Voir [Validation V1.1.4](docs/VALIDATION-V1.1.4.md).
+
 
 ## V1.1.3 — Identification générique et prudente
 

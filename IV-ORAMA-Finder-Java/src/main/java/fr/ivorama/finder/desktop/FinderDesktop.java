@@ -80,16 +80,22 @@ public final class FinderDesktop extends JFrame {
     private Capture.Key selected;
     private String waitingAddress;
     private final JLabel associationInfo=new JLabel();
+    private final JLabel displayCount=new JLabel();
+    private int displayLimit=loadDisplayLimit();
+    private static int loadDisplayLimit(){
+        try{return DirectoryLimit.normalize(java.util.prefs.Preferences.userNodeForPackage(FinderDesktop.class).getInt("display-limit-v1",DirectoryLimit.DEFAULT));}
+        catch(RuntimeException e){return DirectoryLimit.DEFAULT;}
+    }
     private final javax.swing.Timer timer;
 
     public FinderDesktop(){
-        super("IV-ORAMA Finder · Java Desktop 1.1.3");
+        super("IV-ORAMA Finder · Java Desktop 1.1.4");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);setMinimumSize(new Dimension(790,560));setSize(1150,770);setLocationByPlatform(true);
         JPanel base=new JPanel(new BorderLayout(12,12));base.setBackground(BG);base.setBorder(BorderFactory.createEmptyBorder(18,18,18,18));setContentPane(base);
         JPanel top=new JPanel();top.setOpaque(false);top.setLayout(new BoxLayout(top,BoxLayout.Y_AXIS));
         JPanel title=new JPanel(new BorderLayout());title.setOpaque(false);
         JLabel heading=new JLabel("IV-ORAMA Finder");heading.setForeground(TEXT);heading.setFont(heading.getFont().deriveFont(Font.BOLD,27f));title.add(heading,BorderLayout.WEST);
-        JLabel version=new JLabel("JAVA DESKTOP · 1.1.3");version.setForeground(TEAL);title.add(version,BorderLayout.EAST);top.add(title);
+        JLabel version=new JLabel("JAVA DESKTOP · 1.1.4");version.setForeground(TEAL);title.add(version,BorderLayout.EAST);top.add(title);
         JPanel controls=new JPanel(new FlowLayout(FlowLayout.LEFT,7,5));controls.setOpaque(false);
         styleButton(scan,TEAL);styleButton(stop,YELLOW);styleButton(open,BLUE);styleButton(save,BLUE);styleButton(clear,new Color(255,146,153));styleButton(favoriteButton,YELLOW);
         for(JButton b:List.of(scan,stop,open,favoriteButton))controls.add(b);
@@ -98,6 +104,14 @@ public final class FinderDesktop extends JFrame {
         fields.add(label("Situation"));fields.add(scenario);fields.add(label("Modèle déclaré"));fields.add(model);fields.add(save);fields.add(clear);top.add(fields);
         candidate.setOpaque(false);candidate.setForeground(TEXT);counter.setForeground(MUTED);associationInfo.setForeground(MUTED);
         JPanel filter=new JPanel(new BorderLayout());filter.setOpaque(false);filter.add(candidate,BorderLayout.WEST);filter.add(associationInfo,BorderLayout.CENTER);filter.add(counter,BorderLayout.EAST);top.add(filter);
+        JPanel limitBar=new JPanel(new FlowLayout(FlowLayout.LEFT,7,0));limitBar.setOpaque(false);
+        limitBar.add(label("Appareils observés à afficher"));
+        JComboBox<String> limitBox=new JComboBox<>(DirectoryLimit.OPTIONS.stream().map(DirectoryLimit::label).toArray(String[]::new));
+        limitBox.setSelectedIndex(DirectoryLimit.OPTIONS.indexOf(displayLimit));limitBar.add(limitBox);
+        displayCount.setForeground(MUTED);limitBar.add(displayCount);top.add(limitBar);
+        limitBox.addActionListener(e->{displayLimit=DirectoryLimit.OPTIONS.get(limitBox.getSelectedIndex());
+            try{java.util.prefs.Preferences.userNodeForPackage(FinderDesktop.class).putInt("display-limit-v1",displayLimit);}catch(RuntimeException ignored){}
+            refresh();});
         base.add(top,BorderLayout.NORTH);
         table.setBackground(PANEL);table.setForeground(TEXT);table.setRowHeight(32);table.setSelectionBackground(new Color(35,80,90));table.setSelectionForeground(TEXT);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);table.setFillsViewportHeight(true);
@@ -193,6 +207,9 @@ public final class FinderDesktop extends JFrame {
             var retained=expanded.stream().filter(r->r.observed()&&r.track().key().equals(selected)).findFirst();
             if(retained.isPresent()){var list=new ArrayList<>(directory);list.add(retained.get());directory=list;}
         }
+        int totalObserved=DirectoryLimit.observedCount(directory);
+        directory=DirectoryLimit.apply(directory,displayLimit,r->r.observed()&&Objects.equals(r.track().key(),selected),!expertMode.isSelected());
+        displayCount.setText(DirectoryLimit.observedCount(directory)+"/"+totalObserved+" adresses affichées · mesures conservées");
         List<TableRow> next=new ArrayList<>();
         for(var group:DeviceDirectory.Group.values()){
             List<DeviceDirectory.Row<Capture.Track>> groupRows=new ArrayList<>();

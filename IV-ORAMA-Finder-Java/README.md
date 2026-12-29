@@ -1,4 +1,12 @@
-# IV-ORAMA Finder — Java Desktop 1.1.3
+# IV-ORAMA Finder — Java Desktop 1.1.4
+
+## V1.1.4 — Liste limitée et retour sonore
+
+- Dans la liste, choix mémorisé : 5, 10 (défaut), 20, 30, 50, 100 ou Tous. La limite concerne les adresses observées distinctes, dans l'ordre des sections puis de la priorité existante. Les appareils mémorisés sans observation restent visibles en supplément ; en mode expert, les séries de la même adresse restent distinctes. Une cible sélectionnée réserve sa place, même hors du classement courant.
+- Aucun changement des limites d'acquisition, mesures, favoris, formats CSV ou calculs d'estimation.
+- Le Desktop conserve son rôle d'analyse ; le bip de proximité reste spécifique à Android. Le JAR et les CLI --analyse/--audit sont inclus.
+- Voir [Validation V1.1.4](docs/VALIDATION-V1.1.4.md).
+
 
 ## V1.1.3 — Identification générique et prudente
 

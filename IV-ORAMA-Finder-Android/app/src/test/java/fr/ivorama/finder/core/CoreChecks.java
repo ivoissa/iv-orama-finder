@@ -213,6 +213,55 @@ public final class CoreChecks {
         var rows=DeviceDirectory.build(List.<Observation>of(),java.util.function.Function.identity(),Observation::candidate,devices.known(),FavoriteBook.load("",k->""),false,true,0);
         equal(3,rows.size());yes(rows.stream().noneMatch(DeviceDirectory.Row::observed));
     }
+    public static void displayLimit(){
+        String paired="AA:BB:CC:DD:EE:01",favorite="AA:BB:CC:DD:EE:02",remembered="AA:BB:CC:DD:EE:FE";
+        var book=FavoriteBook.load("",k->"");yes(book.put(favorite,"Favori"));yes(book.put(remembered,"Non détecté"));
+        var known=java.util.Map.of(paired,"Associé");
+        var data=new java.util.ArrayList<Observation>();var store=new SessionStore(100,50);
+        for(int i=1;i<=16;i++){
+            String address=String.format("AA:BB:CC:DD:EE:%02X",i);
+            data.add(new Observation(10000,"s","BLE",address,"Nom identique",-30-i,false,"","","",null,"","",""));
+        }
+        var sameAddress=new Observation(10001,"s","Classic",paired,"Autre transport",-20,false,"","","",null,"","","");
+        data.add(sameAddress);data.forEach(store::add);
+        var directory=DeviceDirectory.build(data,java.util.function.Function.identity(),Observation::candidate,known,book,false,false,10002);
+        equal(16,DirectoryLimit.observedCount(directory));
+        var limited=DirectoryLimit.apply(directory,10,r->false,true);
+        equal(10,DirectoryLimit.observedCount(limited));equal(11,limited.size());
+        equal(paired,limited.get(0).address());equal(favorite,limited.get(1).address());
+        yes(limited.stream().anyMatch(r->r.address().equals(remembered)&&!r.observed()));
+        var chosen=data.get(15);
+        var keep=DirectoryLimit.apply(directory,10,r->r.observation()==chosen,true);
+        equal(10,DirectoryLimit.observedCount(keep));yes(keep.stream().anyMatch(r->r.observation()==chosen));
+        var exact=DirectoryLimit.apply(directory,10,r->r.observation()==data.get(0),true);
+        yes(exact.stream().anyMatch(r->r.observation()==data.get(0)));yes(exact.stream().noneMatch(r->r.observation()==sameAddress));
+        var expert=DirectoryLimit.apply(directory,10,r->false,false);
+        equal(10,DirectoryLimit.observedCount(expert));equal(12,expert.size()); // two transports for one address
+        equal(16,DirectoryLimit.observedCount(DirectoryLimit.apply(directory,0,r->false,true)));
+        equal(5,DirectoryLimit.observedCount(DirectoryLimit.apply(directory,5,r->false,true)));
+        equal(10,DirectoryLimit.normalize(-1));equal(17,store.size());equal(17,store.tracks(false).size());
+        equal(data,store.snapshot());yes(store.find(SessionStore.key(chosen))!=null);
+    }
+    public static void proximityFeedback(){
+        long now=20000;
+        var weak=new Observation(now-10,"s","BLE","AA:BB:CC:DD:EE:01","",-90,false,"","","",null,"","","");
+        var strong=new Observation(now-10,"s","BLE","AA:BB:CC:DD:EE:01","",-45,false,"","","",null,"","","");
+        var none=java.util.Optional.<RangeModel.Estimate>empty();
+        yes(RangeModel.estimate(List.of(-90),RangeModel.DEFAULT).isEmpty());
+        equal(Diagnostics.strength(-90),ProximityFeedback.level(true,weak,now,none).orElseThrow());
+        equal(Diagnostics.strength(-45),ProximityFeedback.level(true,strong,now,none).orElseThrow());
+        yes(ProximityFeedback.level(false,strong,now,none).isEmpty());yes(ProximityFeedback.level(true,null,now,none).isEmpty());
+        yes(ProximityFeedback.level(true,strong,now+4990,none).isEmpty());
+        yes(ProximityFeedback.level(true,strong,now-11,none).isEmpty());
+        var invalid=new Observation(now,"s","BLE","AA:BB:CC:DD:EE:01","",null,false,"","","",null,"","","");
+        yes(ProximityFeedback.level(true,invalid,now,none).isEmpty());
+        var e=RangeModel.estimate(List.of(-85,-90,-45),RangeModel.DEFAULT);
+        equal(Diagnostics.strength((int)Math.round(e.orElseThrow().filtered())),ProximityFeedback.level(true,strong,now,e).orElseThrow());
+        yes(ProximityFeedback.interval(90)<ProximityFeedback.interval(10));
+        var gate=new ProximityFeedback.Gate();yes(gate.due(0,100));yes(!gate.due(399,100));yes(gate.due(400,100));
+        gate.reset();yes(gate.due(401,0));yes(!gate.due(2200,0));yes(gate.due(2201,0));
+        gate.mark(5000);yes(!gate.due(5001,100));yes(gate.due(10,100));
+    }
     public static void main(String[] args)throws Exception{
         models();System.out.println("PASS catalogue des 8 références");
         evidence();System.out.println("PASS indices et hexadécimal");
@@ -227,6 +276,8 @@ public final class CoreChecks {
         directory();System.out.println("PASS répertoire groupé, hors portée, filtre, mode compact et absence de mesures fictives");
         identity();System.out.println("PASS identité générique, formats, conflits, UUID et cache");
         systemMetadata();System.out.println("PASS métadonnées système sans RSSI fictif");
-        System.out.println("13 groupes de tests réussis.");
+        displayLimit();System.out.println("PASS limite distincte, sélection, favoris, expert et données intactes");
+        proximityFeedback();System.out.println("PASS retour sonore dès 1 RSSI, fraîcheur et cadence monotone");
+        System.out.println("15 groupes de tests réussis.");
     }
 }
