@@ -18,11 +18,11 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final int BG=0xff0b1725, PANEL=0xff14283b, INK=0xffeaf3fa,
         MUTED=0xffa4bbcd, TEAL=0xff39dec2, YELLOW=0xffffca65, RED=0xffff8591, BLUE=0xff83b8ff;
-    private static final int PERMISSIONS=100, EXPORT=101;
+    private static final int PERMISSIONS=100, EXPORT=101, ASSOCIATIONS=102;
     private final SessionStore store=new SessionStore(5000,200);
     private final Handler handler=new Handler(Looper.getMainLooper());
     private BluetoothEngine engine;
-    private LinearLayout root, rows, details;
+    private LinearLayout root, rows, details, discovery, expertPanel;
     private TextView status,counters,detailText,detailRssi;
     private ProgressBar detailBar;
     private Sparkline spark;
@@ -30,14 +30,15 @@ public final class MainActivity extends Activity {
     private Button ble,classic,stop,export;
     private Switch filter;
     private Map<String,String> bondedNames=Map.of();
-    private Set<String> favorites=new LinkedHashSet<>();
+    private FavoriteBook favorites;
     private long lastBondRefresh=-5000;
     private boolean associationsAvailable;
     private TextView associationStatus;
+    private Button refreshBonded;
+    private long scanStartedAt=Long.MAX_VALUE;
     private String selected,pairedAddress;
     private ScrollView scroll;
     private long lastRender;
-    private Button searchScan,searchStop;
     private TextView targetText,rangeText,calText;
     private Radar radar;
     private Switch audio,haptic,expertMode;
@@ -62,9 +63,10 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         engine=new BluetoothEngine(this,o->{store.add(o);dirty=true;},this::setStatus);
-        favorites=DevicePriority.decodeFavorites(getPreferences(MODE_PRIVATE).getString("favorites-v1",""));
+        var prefs=getPreferences(MODE_PRIVATE);
+        favorites=FavoriteBook.load(prefs.getString("favorites-v1",""),a->prefs.getString(FavoriteBook.aliasKey(a),""));
         build();
-        setStatus(engine.available()?"Prêt · Choisis un mode de scan.":"Bluetooth non disponible sur ce téléphone.");
+        setStatus(engine.available()?"Prêt · Lance le scan BLE.":"Bluetooth non disponible sur ce téléphone.");
     }
     private int dp(float x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
     private GradientDrawable shape(int color,int radius){
@@ -100,63 +102,69 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         root=vertical();root.setPadding(dp(16),dp(14),dp(16),dp(28));scroll.addView(root);setContentView(scroll);
         add(root,heading("IV-ORAMA Finder",28,INK),0);
-        add(root,label("V1.1.1  ·  Recherche et diagnostic radio",14,TEAL),4);
-        LinearLayout search=panel();add(root,search,14);
-        add(search,heading("Recherche de proximité",21,INK),0);
-        targetText=label("Sélectionne un appareil dans les observations.",14,MUTED);add(search,targetText,6);
-        radar=new Radar();search.addView(radar,new LinearLayout.LayoutParams(-1,dp(190)));
-        rangeText=heading("En attente de mesures",16,INK);add(search,rangeText,4);
-        add(search,label("Radar radial = puissance, pas direction. Distance indicative uniquement.",12,MUTED),4);
+        add(root,label("V1.1.2 · Recherche de proximité",14,TEAL),4);
+        LinearLayout search=panel();add(root,search,12);
+        ble=button("Scanner BLE",TEAL,()->requestScan(BluetoothEngine.Mode.BLE));
+        stop=button("Arrêter",YELLOW,()->engine.stop("Scan arrêté."));pair(search,ble,stop);
+        status=label("",13,MUTED);add(search,status,4);
+        add(search,heading("Recherche de proximité",20,INK),8);
+        targetText=label("Sélectionne un appareil.",15,INK);add(search,targetText,4);
+        radar=new Radar();search.addView(radar,new LinearLayout.LayoutParams(-1,dp(156)));
+        rangeText=heading("En attente de mesures",16,INK);add(search,rangeText,2);
+        add(search,label("Distance indicative · le radar ne donne pas une direction.",12,MUTED),4);
         audio=new Switch(this);audio.setText("Bips téléphone");audio.setTextColor(INK);
         haptic=new Switch(this);haptic.setText("Vibrations");haptic.setTextColor(INK);pair(search,audio,haptic);
-        searchScan=button("Scanner BLE",TEAL,()->requestScan(BluetoothEngine.Mode.BLE));searchStop=button("Stop",YELLOW,()->engine.stop("Scan arrêté."));pair(search,searchScan,searchStop);
-        add(search,heading("Calibration",16,INK),8);
-        calText=label("Modèle générique : A = −59 dBm, n = 3. Calibre la cible réelle.",13,MUTED);add(search,calText,4);
-        pair(search,button("Mesurer un point",BLUE,this::chooseCalibration),button("Réinitialiser",YELLOW,()->{resetCalibration();updateDetail();}));
-        expertMode=new Switch(this);expertMode.setText("Mode expert (données brutes)");expertMode.setTextColor(INK);add(search,expertMode,4);
-        LinearLayout control=panel();add(root,control,16);
-        add(control,heading("Acquisition",19,INK),0);
-        status=label("",15,YELLOW);add(control,status,8);
-        add(control,label("Situation du test",13,MUTED),12);
+        add(search,button("Voir mes appareils",BLUE,()->scrollTo(discovery)),5);
+        expertMode=new Switch(this);expertMode.setText("Mode expert");expertMode.setTextColor(INK);add(search,expertMode,4);
+
+        expertPanel=vertical();add(root,expertPanel,12);
+        discovery=panel();add(root,discovery,12);
+        add(discovery,heading("Mes appareils",21,INK),0);
+        associationStatus=label("",13,MUTED);add(discovery,associationStatus,4);
+        refreshBonded=button("Lire les associations",BLUE,this::requestAssociations);add(discovery,refreshBonded,4);
+        add(discovery,label("Les favoris mémorisent une adresse qui peut changer.",12,MUTED),4);
+        filter=new Switch(this);filter.setText("Filtrer les autres appareils (indices Apple)");filter.setTextColor(INK);filter.setChecked(true);
+        filter.setOnCheckedChangeListener((b,c)->{dirty=true;render();});add(discovery,filter,6);
+        rows=vertical();add(discovery,rows,4);
+
+        LinearLayout control=panel();add(expertPanel,control,0);
+        add(control,heading("Outils expert",20,INK),0);
+        add(control,label("Situation du test",13,MUTED),8);
         scenario=spinner(new String[]{"Non précisée","Écouteurs hors boîtier","Boîtier ouvert","Boîtier fermé","Non connectés au téléphone","Témoin : AirPods éloignés/absents"});add(control,scenario,0);
         add(control,label("Modèle déclaré (manuel, non détecté)",13,MUTED),4);
         model=spinner(new String[]{"Inconnu","AirPods 3 (A2564 / A2565)","AirPods 4 (A3050 / A3053 / A3054)","AirPods 4 ANC (A3055 / A3056 / A3057)"});add(control,model,0);
-        ble=button("Scanner BLE",TEAL,()->requestScan(BluetoothEngine.Mode.BLE));
-        classic=button("Scanner Classic",BLUE,()->requestScan(BluetoothEngine.Mode.CLASSIC));pair(control,ble,classic);
-        stop=button("Arrêter",YELLOW,()->engine.stop("Scan arrêté."));Button bonded=button("Appareils associés",BLUE,this::showBonded);pair(control,stop,bonded);
+        classic=button("Scanner Classic",BLUE,()->requestScan(BluetoothEngine.Mode.CLASSIC));add(control,classic,4);
         export=button("Exporter CSV",TEAL,this::export);Button clear=button("Effacer session",RED,this::confirmClear);pair(control,export,clear);
         counters=label("",13,MUTED);add(control,counters,6);
-        add(control,label("Le scan s'arrête hors de l'écran. Les données restent en mémoire jusqu'à fermeture du processus ou effacement ; exporter ne les efface pas.",12,MUTED),8);
+        add(control,label("Le scan s'arrête hors écran. Les mesures restent en mémoire jusqu'à fermeture du processus ou effacement.",12,MUTED),4);
+        add(control,heading("Calibration",16,INK),10);
+        calText=label("Modèle générique : A = −59 dBm, n = 3. Calibre la cible réelle.",13,MUTED);add(control,calText,4);
+        pair(control,button("Mesurer un point",BLUE,this::chooseCalibration),button("Réinitialiser",YELLOW,()->{resetCalibration();updateDetail();}));
 
-        details=panel();add(root,details,14);add(details,heading("Signal sélectionné",20,INK),0);
+        details=panel();add(expertPanel,details,12);add(details,heading("Signal sélectionné",20,INK),0);
         detailRssi=heading("— dBm",34,TEAL);add(details,detailRssi,8);
         detailBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);detailBar.setMax(100);
         detailBar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));add(details,detailBar,6);
         spark=new Sparkline();details.addView(spark,new LinearLayout.LayoutParams(-1,dp(100)));
         add(details,label("RSSI brut · 60 dernières mesures valides · axe −100 à −30 dBm (borné)",12,MUTED),4);
         detailText=label("Sélectionne un appareil détecté.",13,INK);detailText.setTextIsSelectable(true);add(details,detailText,8);
-        expertMode.setOnCheckedChangeListener((b,c)->detailText.setVisibility(c?View.VISIBLE:View.GONE));
-        detailText.setVisibility(View.GONE);
-
-        LinearLayout discovery=panel();add(root,discovery,14);
-        add(discovery,heading("Appareils observés",20,INK),0);
-        filter=new Switch(this);filter.setText("Indices Apple, associés et favoris");filter.setTextColor(INK);filter.setChecked(true);
-        filter.setOnCheckedChangeListener((b,c)->{dirty=true;render();});add(discovery,filter,8);
-        add(discovery,label("Associés, puis favoris, puis autres signaux. ★ mémorise une adresse, pas une identité permanente.",12,MUTED),5);
-        associationStatus=label("",12,MUTED);add(discovery,associationStatus,3);
-        rows=vertical();add(discovery,rows,4);
-        LinearLayout learn=panel();add(root,learn,14);add(learn,heading("Comprendre le diagnostic",18,INK),0);
+        LinearLayout learn=panel();add(expertPanel,learn,12);add(learn,heading("Comprendre le diagnostic",18,INK),0);
         add(learn,label("RSSI : puissance reçue en dBm. −45 est plus fort que −85. La main, les murs et le boîtier perturbent la mesure. Distance estimée par atténuation radio, avec incertitude ; aucune direction.",14,INK),8);
-        add(learn,label("0x004C : identifiant constructeur annoncé d'Apple ; ni preuve d'AirPods, ni garantie de propriété. Les signatures Find My sont reconnues, sans attribution certaine à un modèle.",14,INK),8);
-        add(learn,label("BLE : annonces diffusées. Classic : appareils découvrables. Un appareil associé peut être absent ou hors de portée. Les adresses BLE peuvent changer.",14,INK),8);
+        add(learn,label("0x004C : identifiant Apple ; ni preuve d'AirPods, ni garantie de propriété. Les signatures Find My sont reconnues sans attribution certaine.",14,INK),8);
+        add(learn,label("BLE : annonces diffusées. Classic : appareils découvrables. Une association n'est pas une présence et les adresses BLE peuvent changer.",14,INK),8);
+        expertPanel.setVisibility(View.GONE);
+        expertMode.setOnCheckedChangeListener((b,c)->{expertPanel.setVisibility(c?View.VISIBLE:View.GONE);dirty=true;render();});
         render();
     }
 
+    private void scrollTo(View view){
+        if(view!=null)scroll.post(()->{Rect rect=new Rect();view.getDrawingRect(rect);scroll.offsetDescendantRectToMyCoords(view,rect);scroll.smoothScrollTo(0,rect.top);});
+    }
     private void setStatus(String message){status.setText(message);dirty=true;updateButtons();}
     private void updateButtons(){
         boolean idle=engine.mode()==BluetoothEngine.Mode.NONE;
         ble.setEnabled(idle && engine.available());classic.setEnabled(idle && engine.available());
-        searchScan.setEnabled(idle&&engine.available());searchStop.setEnabled(!idle);stop.setEnabled(!idle);scenario.setEnabled(idle);model.setEnabled(idle);
+        stop.setEnabled(!idle);scenario.setEnabled(idle);model.setEnabled(idle);
         export.setEnabled(store.size()>0);
     }
     private boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -176,8 +184,10 @@ public final class MainActivity extends Activity {
             BluetoothEngine.Mode mode=pending;pending=BluetoothEngine.Mode.NONE;
             if(mode!=BluetoothEngine.Mode.NONE && permissions())start(mode);
             else if(mode!=BluetoothEngine.Mode.NONE)setStatus("Autorisations nécessaires : appareils à proximité et position précise pour la recherche de proximité. Vérifie les réglages.");
-            else if(bluetoothPermissions())showBonded();
             else setStatus("Autorisation Bluetooth refusée.");
+        }else if(request==ASSOCIATIONS){
+            lastBondRefresh=-5000;dirty=true;render();
+            if(!granted(Manifest.permission.BLUETOOTH_CONNECT))setStatus("Autorisation Bluetooth refusée.");
         }
     }
     private void start(BluetoothEngine.Mode mode){
@@ -186,27 +196,16 @@ public final class MainActivity extends Activity {
             String situation=scenario.getSelectedItem().toString()+"|"+model.getSelectedItem().toString();
             if(calibrationScenario!=null&&!calibrationScenario.equals(situation))resetCalibration();
             lastBondRefresh=-5000;
+            scanStartedAt=System.currentTimeMillis();
             engine.start(mode,scenario.getSelectedItem().toString(),model.getSelectedItem().toString());
         }catch(SecurityException e){setStatus("Autorisation Bluetooth manquante.");}
     }
-    private void showBonded(){
-        if(!bluetoothPermissions()){
-            pending=BluetoothEngine.Mode.NONE;
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT},PERMISSIONS);return;
+    private void requestAssociations(){
+        if(!granted(Manifest.permission.BLUETOOTH_CONNECT)){
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},ASSOCIATIONS);return;
         }
-        try {
-            if(!engine.enabled()){setStatus("Active Bluetooth pour lire les associations.");return;}
-            List<String> list=engine.bonded();
-            if(list.isEmpty()){new AlertDialog.Builder(this).setMessage("Aucun appareil associé.").setPositiveButton("Fermer",null).show();return;}
-            new AlertDialog.Builder(this).setTitle("Choisir un associé (adresse exacte uniquement)")
-                .setItems(list.toArray(new String[0]),(d,i)->{
-                    String value=list.get(i);pairedAddress=value.substring(value.lastIndexOf('\n')+1);
-                    resetCalibration();selected=null;
-                    for(SessionStore.Track t:store.tracks(false))if(t.latest().address().equalsIgnoreCase(pairedAddress)&&"BLE".equals(t.latest().transport())){selected=SessionStore.key(t.latest());break;}
-                    if(selected==null)for(SessionStore.Track t:store.tracks(false))if(t.latest().address().equalsIgnoreCase(pairedAddress)){selected=SessionStore.key(t.latest());break;}
-                    dirty=true;render();scroll.smoothScrollTo(0,0);
-                }).setNegativeButton("Fermer",null).show();
-        }catch(SecurityException e){setStatus("Autorisation Bluetooth manquante.");}
+        lastBondRefresh=-5000;dirty=true;render();
+        if(!associationsAvailable)setStatus("Active Bluetooth pour lire les associations.");
     }
     private void confirmClear(){
         new AlertDialog.Builder(this).setTitle("Effacer les observations ?").setMessage("Les mesures non exportées seront perdues.")
@@ -224,54 +223,112 @@ public final class MainActivity extends Activity {
             bondedNames=associationsAvailable?engine.bondedNames():Map.of();
         }catch(RuntimeException e){associationsAvailable=false;bondedNames=Map.of();}
     }
-    private void toggleFavorite(Observation o){
-        if(!DevicePriority.toggle(favorites,o.address())){
-            Toast.makeText(this,"Adresse invalide ou limite de 200 favoris atteinte.",Toast.LENGTH_SHORT).show();return;
-        }
-        getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",DevicePriority.encodeFavorites(favorites)).apply();
-        dirty=true;render();
+    private void saveFavorites(String changed){
+        var editor=getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",favorites.legacy());
+        String key=DevicePriority.address(changed);
+        if(favorites.contains(key))editor.putString(FavoriteBook.aliasKey(key),favorites.alias(key));
+        else editor.remove(FavoriteBook.aliasKey(key));
+        editor.apply();dirty=true;render();
+    }
+    private void editFavorite(DeviceDirectory.Row<SessionStore.Track> row){
+        String address=row.address();if(DevicePriority.address(address).isEmpty())return;
+        boolean existing=favorites.contains(address);
+        EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Ex. Boîtier AirPods");
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setText(existing?favorites.alias(address):row.observed()?row.observation().name():bondedNames.getOrDefault(address,""));
+        name.setSelectAllOnFocus(true);
+        LinearLayout content=vertical();content.setPadding(dp(20),dp(8),dp(20),0);
+        add(content,label("Nom personnalisé (facultatif, 48 caractères). Il ne prouve pas l'identité de l'appareil.",13,MUTED),0);
+        add(content,name,4);
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(existing?"Modifier le favori":"Ajouter aux favoris").setView(content)
+            .setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",(d,w)->{
+                if(favorites.put(address,name.getText().toString()))saveFavorites(address);
+                else Toast.makeText(this,"Limite de 200 favoris atteinte.",Toast.LENGTH_SHORT).show();
+            });
+        if(existing)dialog.setNeutralButton("Retirer",(d,w)->{favorites.remove(address);saveFavorites(address);});
+        dialog.show();
+    }
+    private void selectRow(DeviceDirectory.Row<SessionStore.Track> row){
+        String next=row.observed()?SessionStore.key(row.observation()):null;
+        if(!Objects.equals(next,selected)||!Objects.equals(row.observed()?null:row.address(),pairedAddress))resetCalibration();
+        selected=next;pairedAddress=row.observed()?null:row.address();dirty=true;render();scroll.smoothScrollTo(0,0);
+    }
+    private boolean live(Observation o,long now){
+        return o!=null&&engine.mode()!=BluetoothEngine.Mode.NONE&&o.epochMs()>=scanStartedAt&&
+            now-o.epochMs()>=0&&now-o.epochMs()<10000&&
+            (engine.mode()==BluetoothEngine.Mode.BLE?"BLE":"Classic").equals(o.transport());
     }
     private void render(){
-        dirty=false;lastRender=SystemClock.elapsedRealtime();updateButtons();
-        refreshAssociations();
-        associationStatus.setText(associationsAvailable?"Associations Android : "+bondedNames.size()+" adresses connues":"Associations Android indisponibles · recherche radio conservée");
+        dirty=false;lastRender=SystemClock.elapsedRealtime();updateButtons();refreshAssociations();
+        associationStatus.setText(associationsAvailable?bondedNames.size()+" appareil(s) associé(s) au téléphone":"Associations indisponibles · autorise Bluetooth");
+        refreshBonded.setVisibility(associationsAvailable?View.GONE:View.VISIBLE);
+        long now=System.currentTimeMillis();
         List<SessionStore.Track> tracks=store.tracks(false);
-        tracks.removeIf(t->!DevicePriority.visible(t.latest(),t.latest().candidate(),filter.isChecked(),bondedNames,favorites));
-        tracks.sort(Comparator.comparing(SessionStore.Track::latest,DevicePriority.order(bondedNames,favorites,System.currentTimeMillis())));
-        if(selected==null&&pairedAddress!=null)for(SessionStore.Track t:store.tracks(false))if(t.latest().address().equalsIgnoreCase(pairedAddress)){selected=SessionStore.key(t.latest());break;}
-        counters.setText(store.size()+" mesures conservées · "+tracks.size()+" appareils affichables · "+store.dropped()+" anciennes mesures écartées");
-        rows.removeAllViews();
-        if(tracks.isEmpty())add(rows,label("Aucune observation correspondant au filtre. Désactive-le pour voir tous les appareils.",14,MUTED),8);
-        int limit=Math.min(40,tracks.size());
-        for(int i=0;i<limit;i++){
-            SessionStore.Track track=tracks.get(i);Observation o=track.latest();
-            LinearLayout item=vertical();item.setPadding(dp(12),dp(10),dp(12),dp(10));
-            String key=SessionStore.key(o);
-            item.setBackground(shape(key.equals(selected)?0xff23505a:0xff1a3348,12));
-            LinearLayout head=horizontal();TextView name=heading(DevicePriority.displayName(o,bondedNames),16,INK);
-            head.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            head.addView(heading(o.rssi()==null?"—":o.rssi()+" dBm",16,o.rssi()!=null&&o.rssi()>=-65?TEAL:YELLOW));add(item,head,0);
-            LinearLayout flags=horizontal();
-            boolean associated=DevicePriority.paired(o,bondedNames), favorite=DevicePriority.favorite(o,favorites);
-            TextView mark=heading(associated?"Associé · adresse exacte":favorite?"Favori · adresse mémorisée":"Association non identifiée",12,associated?TEAL:favorite?YELLOW:MUTED);
-            flags.addView(mark,new LinearLayout.LayoutParams(0,-2,1));
-            Button star=button(favorite?"★":"☆",favorite?YELLOW:BLUE,()->toggleFavorite(o));
-            star.setContentDescription(favorite?"Retirer des favoris":"Ajouter aux favoris");
-            star.setEnabled(!DevicePriority.address(o.address()).isEmpty());
-            flags.addView(star,new LinearLayout.LayoutParams(dp(54),dp(44)));
-            add(item,flags,0);
-            add(item,label(o.transport()+" · "+o.evidence(),12,BLUE),4);
-            add(item,label(o.address()+" · "+java.time.Instant.ofEpochMilli(o.epochMs()).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))+" · "+age(o),12,MUTED),4);
-            item.setContentDescription("Sélectionner "+name.getText()+" "+o.address());item.setFocusable(true);
-            item.setOnClickListener(v->{if(!key.equals(selected))resetCalibration();selected=key;pairedAddress=null;dirty=true;render();scroll.smoothScrollTo(0,0);});add(rows,item,7);
+        var directory=DeviceDirectory.build(tracks,SessionStore.Track::latest,t->t.latest().candidate(),bondedNames,favorites,filter.isChecked(),!expertMode.isChecked(),now,o->live(o,now));
+        if(selected==null&&pairedAddress!=null){
+            for(var row:directory)if(row.observed()&&row.address().equals(pairedAddress)&&live(row.observation(),now)){
+                selected=SessionStore.key(row.observation());pairedAddress=null;break;
+            }
         }
-        if(tracks.size()>limit)add(rows,label("40 premiers affichés ; le CSV peut contenir davantage de mesures.",12,MUTED),8);
+        // Keep the selected exact radio series accessible across mode changes.
+        if(selected!=null&&directory.stream().noneMatch(r->r.observed()&&SessionStore.key(r.observation()).equals(selected))){
+            var selectedTrack=store.find(selected);
+            if(selectedTrack!=null){
+                var expanded=DeviceDirectory.build(tracks,SessionStore.Track::latest,t->t.latest().candidate(),bondedNames,favorites,false,false,now,o->live(o,now));
+                var extra=expanded.stream().filter(r->r.observed()&&SessionStore.key(r.observation()).equals(selected)).findFirst();
+                if(extra.isPresent()){
+                    var list=new ArrayList<>(directory);list.add(0,extra.get());directory=list;
+                }
+            }
+        }
+        counters.setText(store.size()+" mesures · "+tracks.size()+" séries · "+store.dropped()+" anciennes mesures écartées");
+        rows.removeAllViews();
+        for(DeviceDirectory.Group group:DeviceDirectory.Group.values()){
+            List<DeviceDirectory.Row<SessionStore.Track>> groupRows=new ArrayList<>();
+            for(var row:directory)if(row.group()==group)groupRows.add(row);
+            int color=group==DeviceDirectory.Group.ASSOCIATED?TEAL:group==DeviceDirectory.Group.FAVORITE?YELLOW:INK;
+            add(rows,heading(group.label()+" ("+groupRows.size()+")",17,color),14);
+            if(groupRows.isEmpty()){
+                String message=group==DeviceDirectory.Group.ASSOCIATED?(associationsAvailable?"Aucun appareil associé.":"Associations non disponibles."):
+                    group==DeviceDirectory.Group.FAVORITE?"Ajoute un favori avec ☆. Un associé favori reste dans la section précédente.":"Aucun autre signal correspondant au filtre.";
+                add(rows,label(message,13,MUTED),4);continue;
+            }
+            int limit=group==DeviceDirectory.Group.OTHER?Math.min(40,groupRows.size()):groupRows.size();
+            for(int i=0;i<limit;i++)renderRow(groupRows.get(i),now);
+            if(limit<groupRows.size())add(rows,label("40 premiers affichés ; les mesures restent disponibles en mode expert (CSV).",12,MUTED),4);
+        }
         updateDetail();
+    }
+    private void renderRow(DeviceDirectory.Row<SessionStore.Track> row,long now){
+        Observation o=row.observation();String key=row.observed()?SessionStore.key(o):null;
+        boolean active=live(o,now), favorite=row.favorite(favorites);
+        boolean chosen=row.observed()?Objects.equals(key,selected):Objects.equals(row.address(),pairedAddress);
+        LinearLayout item=vertical();item.setPadding(dp(12),dp(8),dp(12),dp(8));
+        item.setBackground(shape(chosen?0xff23505a:0xff1a3348,12));
+        LinearLayout head=horizontal();TextView name=heading(row.name(bondedNames,favorites),16,INK);
+        head.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        String value=active&&Diagnostics.validRssi(o.rssi())?o.rssi()+" dBm":"—";
+        head.addView(heading(value,15,active?TEAL:MUTED));add(item,head,0);
+        LinearLayout actions=horizontal();
+        String state=active?"Détecté":row.observed()?"Non détecté actuellement · "+age(o):"Non détecté";
+        TextView mark=label((favorite?"★ Favori · ":"")+state,12,row.group()==DeviceDirectory.Group.ASSOCIATED?TEAL:favorite?YELLOW:MUTED);
+        actions.addView(mark,new LinearLayout.LayoutParams(0,-2,1));
+        Button star=button(favorite?"✎":"☆",favorite?YELLOW:BLUE,()->editFavorite(row));
+        star.setContentDescription(favorite?"Renommer ou retirer le favori":"Ajouter aux favoris");
+        star.setEnabled(!DevicePriority.address(row.address()).isEmpty());
+        actions.addView(star,new LinearLayout.LayoutParams(dp(54),dp(48)));add(item,actions,0);
+        if(expertMode.isChecked()){
+            add(item,label(row.address()+(o==null?"":" · "+o.transport()+" · "+o.evidence()),12,BLUE),2);
+            if(o!=null)add(item,label("Dernier RSSI : "+(o.rssi()==null?"—":o.rssi()+" dBm")+" · "+o.time(),12,MUTED),2);
+        }
+        item.setContentDescription("Sélectionner "+name.getText());item.setFocusable(true);
+        item.setOnClickListener(v->selectRow(row));add(rows,item,5);
     }
     private String age(Observation o){long seconds=Math.max(0,(System.currentTimeMillis()-o.epochMs())/1000);return "vu il y a "+seconds+" s"+(seconds>=10?" (ancien)":"");}
     private void updateDetail(){
         SessionStore.Track t=selected==null?null:store.find(selected);
         updateSearch(t);
+        if(!expertMode.isChecked())return;
         if(t==null){detailRssi.setText("— dBm");detailRssi.setTextColor(TEAL);detailText.setText("Sélectionne un appareil détecté.");detailBar.setProgress(0);spark.values=List.of();spark.invalidate();return;}
         Observation o=t.latest();
         boolean stale=System.currentTimeMillis()-o.epochMs()>=10000;
@@ -323,16 +380,17 @@ public final class MainActivity extends Activity {
         },6000);
     }
     private void updateSearch(SessionStore.Track t){
-        if(t==null){targetText.setText(pairedAddress==null?"Sélectionne une cible dans les observations.":"Associé "+pairedAddress+" : aucune annonce d'adresse identique. Choisis un candidat BLE manuellement.");rangeText.setText("Aucune mesure");radar.level=-1;radar.invalidate();return;}
+        if(t==null){targetText.setText(pairedAddress==null?"Sélectionne une cible dans Mes appareils.":favorites.displayName(pairedAddress,bondedNames.get(pairedAddress),"")+" · en attente d'un signal");rangeText.setText("Aucune mesure actuelle");radar.level=-1;radar.invalidate();return;}
         Observation o=t.latest();
-        targetText.setText(DevicePriority.displayName(o,bondedNames)+" · "+o.address()+"\n"+o.evidence()+(DevicePriority.paired(o,bondedNames)?" · adresse associée identique":DevicePriority.favorite(o,favorites)?" · favori":" · sélection manuelle"));
+        String name=favorites.displayName(o.address(),bondedNames.get(DevicePriority.address(o.address())),o.name());
+        targetText.setText(name+(expertMode.isChecked()?" · "+o.address()+"\n"+o.evidence():""));
         long now=System.currentTimeMillis();
-        if(engine.mode()==BluetoothEngine.Mode.NONE||now-o.epochMs()>=5000||!Diagnostics.validRssi(o.rssi())){rangeText.setText(engine.mode()==BluetoothEngine.Mode.NONE?"Scan arrêté · aucune estimation actuelle":"Signal absent ou ancien · aucune estimation actuelle");radar.level=-1;radar.invalidate();return;}
+        if(!live(o,now)||now-o.epochMs()>=5000||!Diagnostics.validRssi(o.rssi())){rangeText.setText(engine.mode()==BluetoothEngine.Mode.NONE?"Scan arrêté · aucune estimation actuelle":"Signal absent ou ancien · aucune estimation actuelle");radar.level=-1;radar.invalidate();return;}
         var estimate=RangeModel.estimate(t.recent(now-6000),calibration);
         if(estimate.isEmpty()){rangeText.setText("Acquisition : au moins 3 mesures valides");radar.level=-1;radar.invalidate();return;}
         var e=estimate.get();
         radar.level=Diagnostics.strength((int)Math.round(e.filtered()));radar.db=(int)Math.round(e.filtered());radar.invalidate();
-        rangeText.setText(e.describe(calibration));
+        rangeText.setText(expertMode.isChecked()?e.describe(calibration):String.format(Locale.FRANCE,"Distance indicative : %.1f m (%.1f–%.1f m)",e.metres(),e.low(),e.high()));
         if(engine.mode()!=BluetoothEngine.Mode.NONE&&(audio.isChecked()||haptic.isChecked())&&now-lastPulse>Math.max(350,1800-radar.level*14)){
             lastPulse=now;
             if(audio.isChecked())try{if(tone==null)tone=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,40);tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP,70);}catch(RuntimeException ignored){}

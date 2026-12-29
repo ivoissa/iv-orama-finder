@@ -9,5 +9,7 @@ public class CoreTest {
     @Test public void stats(){CoreChecks.stats();}
     @Test public void range(){CoreChecks.range();}
     @Test public void priority(){CoreChecks.priority();}
+    @Test public void favoriteNames(){CoreChecks.favoriteNames();}
+    @Test public void directory(){CoreChecks.directory();}
     @Test public void csv()throws Exception{CoreChecks.csv();}
 }

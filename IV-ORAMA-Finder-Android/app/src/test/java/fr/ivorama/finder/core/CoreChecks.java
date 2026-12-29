@@ -127,6 +127,52 @@ public final class CoreChecks {
         yes(!DevicePriority.toggle(capped,"AA000000FFFF"));yes(DevicePriority.toggle(capped,"AA0000000001"));
         equal(199,capped.size());
     }
+    public static void favoriteNames(){
+        String a="AA:BB:CC:DD:EE:01", b="AA:BB:CC:DD:EE:02";
+        var prefs=new java.util.HashMap<String,String>();
+        prefs.put(FavoriteBook.aliasKey(a),"Boîtier, écouteurs 🎧");
+        var book=FavoriteBook.load("aabbccddee01,AA:BB:CC:DD:EE:02,INVALID",key->prefs.get(FavoriteBook.aliasKey(key)));
+        equal(java.util.Set.of(a,b),book.addresses());
+        equal("Boîtier, écouteurs 🎧",book.alias(a));equal("",book.alias(b));
+        equal("Boîtier, écouteurs 🎧",book.displayName(a,"Nom Android","Nom radio"));
+        equal("Nom Android",book.displayName(b,"Nom Android","Nom radio"));
+        equal("Nom radio",book.displayName(b,"","Nom radio"));
+        equal("Sans nom · EE:02",book.displayName(b,"",""));
+        yes(book.put(a,"  Nouveau nom  "));equal("Nouveau nom",book.alias(a));
+        yes(book.put(b,""));equal("",book.alias(b));
+        for(String key:book.addresses())prefs.put(FavoriteBook.aliasKey(key),book.alias(key));
+        var reloaded=FavoriteBook.load(book.legacy(),key->prefs.get(FavoriteBook.aliasKey(key)));
+        equal("Nouveau nom",reloaded.alias(a));equal("",reloaded.alias(b));
+        yes(reloaded.remove(a));yes(!reloaded.contains(a));yes(!reloaded.put("invalid","bad"));
+        equal(48,FavoriteBook.sanitize("🎧".repeat(55)).codePointCount(0,FavoriteBook.sanitize("🎧".repeat(55)).length()));
+        equal("A B C",FavoriteBook.sanitize("A\nB\tC"));
+    }
+    public static void directory(){
+        String a="AA:BB:CC:DD:EE:01",b="AA:BB:CC:DD:EE:02",c="AA:BB:CC:DD:EE:03",d="AA:BB:CC:DD:EE:04",e="AA:BB:CC:DD:EE:05";
+        var known=java.util.Map.of(a,"Associé",b,"Hors de portée");
+        var book=FavoriteBook.load("",k->"");yes(book.put(a,"Mon associé"));yes(book.put(c,"Mon favori"));
+        Observation old=new Observation(0,"old","Classic",a,"ancien",-30,false,"","","",null,"","","");
+        Observation live=new Observation(19500,"now","BLE",a,"actuel",-70,false,"","","",null,"","","");
+        Observation apple=new Observation(19999,"now","BLE",d,"Apple",-31,true,"","","",null,"","","");
+        Observation other=new Observation(19999,"now","BLE",e,"Autre",-20,false,"","","",null,"","","");
+        var observations=List.of(old,live,apple,other);
+        var rows=DeviceDirectory.build(observations,java.util.function.Function.identity(),Observation::candidate,known,book,true,true,20000);
+        equal(4,rows.size());equal(DeviceDirectory.Group.ASSOCIATED,rows.get(0).group());
+        equal(live,rows.get(0).observation());yes(rows.get(0).favorite(book));equal("Mon associé",rows.get(0).name(known,book));
+        equal(b,rows.get(1).address());yes(!rows.get(1).observed());equal(null,rows.get(1).track());equal(null,rows.get(1).observation());
+        equal(DeviceDirectory.Group.FAVORITE,rows.get(2).group());equal(c,rows.get(2).address());yes(!rows.get(2).observed());
+        equal(DeviceDirectory.Group.OTHER,rows.get(3).group());equal(apple,rows.get(3).observation());
+        var expanded=DeviceDirectory.build(observations,java.util.function.Function.identity(),Observation::candidate,known,book,false,false,20000);
+        equal(6,expanded.size());yes(expanded.stream().anyMatch(r->r.observation()==old&&!r.fresh(20000)));
+        yes(expanded.stream().anyMatch(r->r.observation()==live&&r.fresh(20000)));
+        var preferred=DeviceDirectory.build(observations,java.util.function.Function.identity(),Observation::candidate,known,book,false,true,20000,o->o==old);
+        equal(old,preferred.get(0).observation()); // caller's current-series predicate wins over RSSI/age
+        equal(4,observations.size()); // no synthetic measurements
+        var empty=DeviceDirectory.build(List.<Observation>of(),java.util.function.Function.identity(),Observation::candidate,known,book,true,true,20000);
+        equal(3,empty.size());yes(empty.stream().noneMatch(DeviceDirectory.Row::observed));
+        var noAssociation=DeviceDirectory.build(observations,java.util.function.Function.identity(),Observation::candidate,java.util.Map.of(),book,true,true,20000);
+        yes(noAssociation.stream().noneMatch(r->r.group()==DeviceDirectory.Group.ASSOCIATED));
+    }
     public static void main(String[] args)throws Exception{
         models();System.out.println("PASS catalogue des 8 références");
         evidence();System.out.println("PASS indices et hexadécimal");
@@ -137,6 +183,8 @@ public final class CoreChecks {
         stats();System.out.println("PASS statistiques descriptives RSSI");
         range();System.out.println("PASS estimation, calibration, signal récent et signature Find My");
         priority();System.out.println("PASS associations exactes, priorité, fraîcheur, favoris et mode dégradé");
-        System.out.println("9 groupes de tests réussis.");
+        favoriteNames();System.out.println("PASS favoris nommés, migration V1.1.1 et relecture");
+        directory();System.out.println("PASS répertoire groupé, hors portée, filtre, mode compact et absence de mesures fictives");
+        System.out.println("11 groupes de tests réussis.");
     }
 }

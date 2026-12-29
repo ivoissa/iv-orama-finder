@@ -32,6 +32,8 @@ final class Capture {
         return tracks.values().stream().filter(t->DevicePriority.visible(t.latest,t.candidate,filter,names,favorites))
             .sorted(Comparator.comparing((Track t)->t.latest,DevicePriority.order(names,favorites,now))).toList();
     }
+    List<Track> allTracks(){return new ArrayList<>(tracks.values());}
+    int trackCount(){return tracks.size();}
     List<Track> tracks(boolean filter){
         return tracks.values().stream().filter(t->!filter||t.candidate)
             .sorted(Comparator.comparingLong((Track t)->t.latest.epochMs()).reversed()).toList();

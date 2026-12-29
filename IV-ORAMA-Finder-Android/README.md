@@ -1,6 +1,24 @@
-# IV-ORAMA Finder — V1.1.1
+# IV-ORAMA Finder — V1.1.2
 
-## V1.1.1 — Retrouver plus vite ses appareils
+## V1.1.2 — Mode simple et favoris personnalisés
+
+- L'application démarre en **mode simple** avec trois sections : **Appareils associés**, **Mes favoris**, **Autres appareils détectés**. Une adresse à la fois est présentée en mode simple (sauf une série déjà sélectionnée qu'il faut conserver). En mode expert, les différentes séries restent accessibles sans fusion de données.
+- Les appareils associés et favoris sont visibles même lorsque le scan n'a reçu aucune annonce correspondante. Une ligne « Non détecté » n'a pas de RSSI fictif. Une ancienne observation est distinguée d'une détection actuelle.
+- Un favori associé est affiché dans la section Appareils associés, avec son étoile, et non une seconde fois dans Mes favoris.
+- ☆ permet de nommer une adresse favorite ; ✎/Modifier permet de la renommer ou de la retirer. Le nom est facultatif, limité à 48 caractères Unicode. Le nom personnalisé prévaut sur le nom système et le nom de l'annonce. Effacer le nom rétablit le nom automatique.
+- Les favoris V1.1.1 sont relus sans migration destructrice ; les alias sont des préférences locales. Ils ne modifient pas les mesures ni le CSV. Le stockage est conservé si l'application est mise à jour sans effacer ses données. Les alias ne synchronisent pas le téléphone et l'ordinateur.
+- La correspondance reste strictement par adresse exacte ; une adresse BLE tournante ne peut pas être identifiée de manière certaine par son nom ou par un ancien favori.
+
+### Utilisation Android
+
+1. Appuyer sur l'unique **Scanner BLE** en haut de l'écran. **Arrêter** arrête le scan BLE ou Classic.
+2. Appuyer sur **Voir mes appareils**, puis choisir une ligne. Pour lire les associations sans scan, utiliser **Lire les associations** si l'autorisation Bluetooth manque. Une cible mémorisée sans signal attend une annonce de même adresse ; le radar ne prétend pas disposer d'une mesure.
+3. Activer les bips et/ou vibrations. Le calcul du RSSI filtré, la cadence des bips, la vibration et la calibration sont conservés. Une mesure de session précédente n'alimente pas le radar de la recherche actuelle.
+4. Activer **Mode expert** sous les commandes principales pour accéder au scan Classic, à la situation, au modèle déclaré, à la calibration, au graphique RSSI, aux statistiques, aux données hexadécimales, à l'export CSV et à l'effacement de session.
+5. Pour installer une mise à jour, conserver le même applicationId, la même signature et les données de l'application ; la nouvelle version porte le versionCode 5.
+
+
+## Historique V1.1.1 — Retrouver plus vite ses appareils
 
 - Classement automatique : adresses réellement associées au système en premier, favoris ensuite, autres observations enfin. Dans chaque groupe, mesures de moins de 10 s puis RSSI décroissant ; signal inconnu en dernier à fraîcheur égale.
 - Repère vert **Associé** uniquement si l'adresse MAC de l'observation correspond exactement à une adresse fournie par le système. Nom mémorisé par le système si disponible. Un nom identique, la marque Apple ou la proximité ne sont jamais des preuves.

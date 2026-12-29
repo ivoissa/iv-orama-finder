@@ -1,6 +1,23 @@
-# IV-ORAMA Finder — Java Desktop 1.1.1
+# IV-ORAMA Finder — Java Desktop 1.1.2
 
-## V1.1.1 — Retrouver plus vite ses appareils
+## V1.1.2 — Mode simple et favoris personnalisés
+
+- L'application démarre en **mode simple** avec trois sections : **Appareils associés**, **Mes favoris**, **Autres appareils détectés**. Une adresse à la fois est présentée en mode simple (sauf une série déjà sélectionnée qu'il faut conserver). En mode expert, les différentes séries restent accessibles sans fusion de données.
+- Les appareils associés et favoris sont visibles même lorsque le scan n'a reçu aucune annonce correspondante. Une ligne « Non détecté » n'a pas de RSSI fictif. Une ancienne observation est distinguée d'une détection actuelle.
+- Un favori associé est affiché dans la section Appareils associés, avec son étoile, et non une seconde fois dans Mes favoris.
+- ☆ permet de nommer une adresse favorite ; ✎/Modifier permet de la renommer ou de la retirer. Le nom est facultatif, limité à 48 caractères Unicode. Le nom personnalisé prévaut sur le nom système et le nom de l'annonce. Effacer le nom rétablit le nom automatique.
+- Les favoris V1.1.1 sont relus sans migration destructrice ; les alias sont des préférences locales. Ils ne modifient pas les mesures ni le CSV. Le stockage est conservé si l'application est mise à jour sans effacer ses données. Les alias ne synchronisent pas le téléphone et l'ordinateur.
+- La correspondance reste strictement par adresse exacte ; une adresse BLE tournante ne peut pas être identifiée de manière certaine par son nom ou par un ancien favori.
+
+### Utilisation Desktop
+
+- **Scanner BLE Windows** reste la seule commande de scan. Le tableau est regroupé en sections et conserve la sélection exacte ; les en-têtes de section ne sont pas des appareils. Sélectionner une ligne puis **Ajouter aux favoris** ou **Modifier le favori**.
+- L'import CSV reste accessible dans les deux modes, notamment sur Linux/macOS, où il est la seule acquisition possible. Une capture importée est historique et ne contient pas les associations Android. Les associations Windows sont récupérées lorsque le scan WinRT est lancé (si le système fournit les adresses).
+- **Mode expert** affiche les paramètres de capture, la calibration par séries, les statistiques, la courbe, les adresses, les sessions, l'export et l'effacement. Le tri manuel des colonnes est remplacé par le regroupement automatique pour conserver les trois sections. Les séries historiques restent analysables.
+- Le radar sonore et les vibrations restent propres à la version Android, comme auparavant.
+
+
+## Historique V1.1.1 — Retrouver plus vite ses appareils
 
 - Classement automatique : adresses réellement associées au système en premier, favoris ensuite, autres observations enfin. Dans chaque groupe, mesures de moins de 10 s puis RSSI décroissant ; signal inconnu en dernier à fraîcheur égale.
 - Repère vert **Associé** uniquement si l'adresse MAC de l'observation correspond exactement à une adresse fournie par le système. Nom mémorisé par le système si disponible. Un nom identique, la marque Apple ou la proximité ne sont jamais des preuves.
@@ -26,7 +43,7 @@ Le JAR exécutable est inclus à la racine. Installe Java 17 ou supérieur avec 
 - Linux/macOS : `java -jar finder-desktop.jar`.
 - Si pas d'interface graphique : `java -jar finder-desktop.jar --analyse capture.csv`.
 
-L'interface sombre colorée comporte le tableau triable des appareils, le détail radio, une courbe RSSI, la médiane, la moyenne, le minimum, le maximum et le nombre de mesures. Les observations sont groupées exclusivement par session, transport et adresse (pas de fusion de sessions ni d'identification permanente). Les nouvelles captures et importations ne créent pas de mesures artificielles.
+L'interface sombre colorée comporte le tableau groupé des appareils, le détail radio, une courbe RSSI, la médiane, la moyenne, le minimum, le maximum et le nombre de mesures. Les observations sont groupées exclusivement par session, transport et adresse (pas de fusion de sessions ni d'identification permanente). Les nouvelles captures et importations ne créent pas de mesures artificielles.
 
 ## Scanner sous Windows 10/11
 
