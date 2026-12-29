@@ -15,5 +15,6 @@ public class CoreTest {
     @Test public void systemMetadata(){CoreChecks.systemMetadata();}
     @Test public void displayLimit(){CoreChecks.displayLimit();}
     @Test public void proximityFeedback(){CoreChecks.proximityFeedback();}
+    @Test public void associatedHistory(){CoreChecks.associatedHistory();}
     @Test public void csv()throws Exception{CoreChecks.csv();}
 }

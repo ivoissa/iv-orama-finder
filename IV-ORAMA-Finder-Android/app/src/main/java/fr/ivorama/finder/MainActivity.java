@@ -18,7 +18,7 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final int BG=0xff0b1725, PANEL=0xff14283b, INK=0xffeaf3fa,
         MUTED=0xffa4bbcd, TEAL=0xff39dec2, YELLOW=0xffffca65, RED=0xffff8591, BLUE=0xff83b8ff;
-    private static final int PERMISSIONS=100, EXPORT=101, ASSOCIATIONS=102;
+    private static final int PERMISSIONS=100, EXPORT=101, ASSOCIATIONS=102, HISTORY_CONNECT=103, HISTORY_LOCATION=104, HISTORY_BACKGROUND=105;
     private final SessionStore store=new SessionStore(5000,200);
     private final Handler handler=new Handler(Looper.getMainLooper());
     private BluetoothEngine engine;
@@ -30,6 +30,9 @@ public final class MainActivity extends Activity {
     private Button ble,classic,stop,export;
     private Switch filter;
     private int displayLimit=DirectoryLimit.DEFAULT;
+    private boolean historyEnabled;
+    private final Map<String,Long> historyAttempts=new HashMap<>();
+    private TextView historyStatus;
     private TextView displayCount, audioStatus;
     private Map<String,String> bondedNames=Map.of();
     private SystemDevices systemDevices=SystemDevices.empty();
@@ -71,7 +74,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        engine=new BluetoothEngine(this,o->{store.add(o);dirty=true;},this::setStatus);
+        engine=new BluetoothEngine(this,o->{store.add(o);dirty=true;recordAssociatedSeen(o);},this::setStatus);
+        historyEnabled=AssociatedHistoryStore.enabled(this);
         var prefs=getPreferences(MODE_PRIVATE);
         displayLimit=DirectoryLimit.normalize(prefs.getInt("display-limit-v1",DirectoryLimit.DEFAULT));
         favorites=FavoriteBook.load(prefs.getString("favorites-v1",""),a->prefs.getString(FavoriteBook.aliasKey(a),""));
@@ -112,7 +116,7 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         root=vertical();root.setPadding(dp(16),dp(14),dp(16),dp(28));scroll.addView(root);setContentView(scroll);
         add(root,heading("IV-ORAMA Finder",28,INK),0);
-        add(root,label("V1.1.4 · Recherche de proximité",14,TEAL),4);
+        add(root,label("V1.2.0 · Recherche de proximité",14,TEAL),4);
         LinearLayout search=panel();add(root,search,12);
         ble=button("Scanner BLE",TEAL,()->requestScan(BluetoothEngine.Mode.BLE));
         stop=button("Arrêter",YELLOW,()->engine.stop("Scan arrêté."));pair(search,ble,stop);
@@ -135,6 +139,8 @@ public final class MainActivity extends Activity {
         discovery=panel();add(root,discovery,12);
         add(discovery,heading("Mes appareils",21,INK),0);
         associationStatus=label("",13,MUTED);add(discovery,associationStatus,4);
+        add(discovery,button("Historique des associés",BLUE,this::showHistory),4);
+        historyStatus=label("",12,MUTED);add(discovery,historyStatus,1);refreshHistoryStatus();
         refreshBonded=button("Lire les associations",BLUE,this::requestAssociations);add(discovery,refreshBonded,4);
         add(discovery,label("Les favoris mémorisent une adresse qui peut changer.",12,MUTED),4);
         filter=new Switch(this);filter.setText("Filtrer les autres appareils (indices Apple)");filter.setTextColor(INK);filter.setChecked(false);
@@ -212,6 +218,13 @@ public final class MainActivity extends Activity {
             if(mode!=BluetoothEngine.Mode.NONE && permissions())start(mode);
             else if(mode!=BluetoothEngine.Mode.NONE)setStatus("Autorisations nécessaires : appareils à proximité et position précise pour la recherche de proximité. Vérifie les réglages.");
             else setStatus("Autorisation Bluetooth refusée.");
+        }else if(request==HISTORY_CONNECT){
+            if(granted(Manifest.permission.BLUETOOTH_CONNECT))toggleHistory(true);
+            else Toast.makeText(this,"Autorisation Bluetooth manquante : historique désactivé.",Toast.LENGTH_LONG).show();
+        }else if(request==HISTORY_LOCATION||request==HISTORY_BACKGROUND){
+            refreshHistoryStatus();
+            if(request==HISTORY_BACKGROUND&&!granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                Toast.makeText(this,"Position hors écran non autorisée ; les dates restent enregistrables.",Toast.LENGTH_LONG).show();
         }else if(request==ASSOCIATIONS){
             lastBondRefresh=-5000;dirty=true;render();
             if(!granted(Manifest.permission.BLUETOOTH_CONNECT))setStatus("Autorisation Bluetooth refusée.");
@@ -269,6 +282,101 @@ public final class MainActivity extends Activity {
                 if(running)render();
             });
         });
+    }
+    private void refreshHistoryStatus(){
+        if(historyStatus==null)return;
+        String state=historyEnabled?"Historique activé · associés uniquement":"Historique désactivé";
+        if(historyEnabled&&!granted(Manifest.permission.BLUETOOTH_CONNECT))state+=" · autorisation Bluetooth nécessaire";
+        historyStatus.setText(state);
+    }
+    private void toggleHistory(boolean on){
+        if(on&&!granted(Manifest.permission.BLUETOOTH_CONNECT)){
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},HISTORY_CONNECT);return;
+        }
+        boolean ok=AssociatedHistoryStore.setEnabled(this,on);
+        historyEnabled=AssociatedHistoryStore.enabled(this);historyAttempts.clear();refreshHistoryStatus();
+        if(!ok)Toast.makeText(this,"Modification de l'historique indisponible.",Toast.LENGTH_LONG).show();
+        else Toast.makeText(this,on?"Historique activé pour les appareils associés.":"Historique en pause.",Toast.LENGTH_SHORT).show();
+    }
+    private void recordAssociatedSeen(Observation o){
+        if(!historyEnabled||!running||!"BLE".equals(o.transport()))return;
+        String key=DevicePriority.address(o.address());
+        if(key.isEmpty()||!systemDevices.isBonded(key))return;
+        long elapsed=SystemClock.elapsedRealtime();
+        Long last=historyAttempts.get(key);
+        if(last!=null&&elapsed>=last&&elapsed-last<AssociatedHistory.SEEN_INTERVAL_MS)return;
+        if(historyAttempts.size()>=200&&!historyAttempts.containsKey(key))historyAttempts.clear();
+        historyAttempts.put(key,elapsed);
+        long eventElapsed=SystemClock.elapsedRealtimeNanos(),when=o.epochMs(),generation=AssociatedHistoryStore.generation(this);
+        String name=bondedNames.getOrDefault(key,o.name());
+        if(systemWorker.isShutdown())return;
+        try{systemWorker.execute(()->{
+            if(AssociatedHistoryStore.enabled(this)&&AssociatedHistoryStore.isBonded(this,key))
+                AssociatedHistoryStore.record(this,true,key,name,AssociatedHistory.Kind.SEEN,when,eventElapsed,AssociatedHistoryReceiver.foreground,generation);
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
+    }
+    private static String historyDate(long epoch){
+        if(epoch<=0)return "Non enregistré";
+        return java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss",Locale.FRANCE)
+            .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(epoch));
+    }
+    private static String historyKind(AssociatedHistory.Kind kind){
+        return switch(kind){case CONNECTED->"connexion";case DISCONNECTED->"déconnexion";case SEEN->"détection BLE";};
+    }
+    private void historyMap(AssociatedHistory.Fix fix){
+        String coords=String.format(Locale.ROOT,"%.6f,%.6f",fix.latitude(),fix.longitude());
+        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("geo:"+coords+"?q="+coords)));}
+        catch(ActivityNotFoundException e){Toast.makeText(this,"Aucune application de carte. Coordonnées : "+coords,Toast.LENGTH_LONG).show();}
+    }
+    private void historyLocationPermission(){
+        boolean foreground=granted(Manifest.permission.ACCESS_COARSE_LOCATION)||granted(Manifest.permission.ACCESS_FINE_LOCATION);
+        if(!foreground){
+            new AlertDialog.Builder(this).setTitle("Mémoriser une position")
+                .setMessage("Finder lit uniquement une position récente déjà en cache lorsque ton appareil associé se connecte, se déconnecte ou est détecté. Aucun GPS permanent. Tu peux conserver seulement les dates.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Autoriser",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},HISTORY_LOCATION)).show();
+        }else if(!granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)){
+            String option=getPackageManager().getBackgroundPermissionOptionLabel().toString();
+            new AlertDialog.Builder(this).setTitle("Position hors écran (facultative)")
+                .setMessage("Pour mémoriser une position déjà disponible lors d'une connexion hors écran, autorise la localisation « "+option+" ». Aucune demande GPS active. Si tu refuses, Finder peut mémoriser les dates sans position hors écran.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Autoriser",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},HISTORY_BACKGROUND))
+                .setNeutralButton("Réglages",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())))).show();
+        }else Toast.makeText(this,"Localisation hors écran déjà autorisée.",Toast.LENGTH_SHORT).show();
+    }
+    private void showHistory(){
+        LinearLayout content=vertical();content.setPadding(dp(16),dp(10),dp(16),dp(10));
+        ScrollView viewport=new ScrollView(this);viewport.addView(content);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Historique des associés").setView(viewport).setPositiveButton("Fermer",null).create();
+        add(content,label(historyEnabled?"Enregistrement activé · uniquement appareils associés":"Enregistrement en pause",15,INK),0);
+        add(content,label("Les dates sont celles des événements reçus. La position est celle du téléphone, issue du cache Android (âge maximal : 2 min). Les détections BLE sont mémorisées au plus une fois par minute pendant un scan manuel.",12,MUTED),4);
+        add(content,button(historyEnabled?"Mettre en pause":"Activer l'historique",historyEnabled?YELLOW:TEAL,()->{dialog.dismiss();toggleHistory(!historyEnabled);}),4);
+        boolean location=granted(Manifest.permission.ACCESS_COARSE_LOCATION)||granted(Manifest.permission.ACCESS_FINE_LOCATION);
+        String locationState=granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)?"Position hors écran autorisée":location?"Position autorisée uniquement au premier plan":"Position non autorisée · dates seules";
+        add(content,label(locationState,13,MUTED),4);
+        if(!granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))add(content,button(location?"Autoriser la position hors écran":"Autoriser la position",BLUE,()->{dialog.dismiss();historyLocationPermission();}),4);
+        try{
+            var history=AssociatedHistoryStore.read(this);
+            if(history.entries().isEmpty())add(content,label("Aucun événement enregistré. Une connexion future pourra alimenter cet historique.",14,MUTED),8);
+            for(var entry:history.entries()){
+                LinearLayout item=panel();add(content,item,8);
+                add(item,heading(favorites.displayName(entry.address(),entry.name(),""),16,INK),0);
+                add(item,label("Connexion reçue : "+historyDate(entry.connected())+"\nDéconnexion reçue : "+historyDate(entry.disconnected())+"\nDétection BLE mémorisée : "+historyDate(entry.seen()),13,INK),4);
+                if(entry.located()!=null){
+                    var l=entry.located();var f=l.fix();
+                    add(item,label("Dernière position connue du téléphone · "+historyKind(l.kind())+" reçue le "+historyDate(l.eventMs())+"\nPosition du "+historyDate(f.epochMs())+String.format(Locale.FRANCE," · précision indicative ±%.0f m\n%.6f, %.6f",f.accuracy(),f.latitude(),f.longitude()),12,MUTED),4);
+                    if(l.eventMs()<entry.latest())add(item,label("Aucune position disponible pour l'événement plus récent.",12,YELLOW),4);
+                    add(item,button("Voir sur une carte",BLUE,()->historyMap(f)),4);
+                }else add(item,label("Position indisponible",13,MUTED),4);
+            }
+        }catch(RuntimeException e){add(content,label("Historique illisible. Tu peux l'effacer volontairement.",13,YELLOW),6);}
+        add(content,button("Effacer l'historique",RED,()->{
+            dialog.dismiss();
+            new AlertDialog.Builder(this).setTitle("Effacer l'historique ?").setMessage("Les dates et positions mémorisées seront supprimées. Les favoris et mesures radio ne sont pas modifiés.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,w)->{
+                    if(!AssociatedHistoryStore.clear(this))Toast.makeText(this,"Effacement non confirmé.",Toast.LENGTH_LONG).show();
+                    historyAttempts.clear();showHistory();
+                }).show();
+        }),10);
+        dialog.show();
     }
     private void saveFavorites(String changed){
         var editor=getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",favorites.legacy());
@@ -543,6 +651,8 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{if(!isDestroyed())setStatus(resultMessage);});
         },"finder-export").start();
     }
+    @Override protected void onResume(){super.onResume();AssociatedHistoryReceiver.foreground=true;historyEnabled=AssociatedHistoryStore.enabled(this);refreshHistoryStatus();}
+    @Override protected void onPause(){AssociatedHistoryReceiver.foreground=false;super.onPause();}
     @Override protected void onStart(){super.onStart();lastBondRefresh=-5000;running=true;dirty=true;handler.post(refresh);}
     @Override protected void onStop(){running=false;systemGeneration++;systemReading=false;if(collecting){calibrationGeneration++;collecting=false;calText.setText("Mesure interrompue hors écran.");}handler.removeCallbacks(refresh);if(engine.mode()!=BluetoothEngine.Mode.NONE)engine.stop("Scan arrêté : application hors écran.");releaseTone();pulseGate.reset();testFeedbackUntil=0;lastAudioResult="";super.onStop();}
     @Override protected void onDestroy(){systemGeneration++;systemWorker.shutdownNow();releaseTone();super.onDestroy();}

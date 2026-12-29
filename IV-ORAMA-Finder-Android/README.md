@@ -1,4 +1,17 @@
-# IV-ORAMA Finder — V1.1.4
+# IV-ORAMA Finder — V1.2.0
+
+## V1.2.0 — Dernière connexion et position connue (Android)
+
+Dans « Mes appareils », ouvrir **Historique des associés** et activer l'enregistrement. Il est désactivé à l'installation et peut être mis en pause ou effacé indépendamment des favoris et des CSV.
+
+Le récepteur système ACL enregistre les événements reçus de connexion et déconnexion, exclusivement pour les adresses dont Android confirme l'association. Pendant un scan BLE manuel déjà lancé, une détection d'un associé est mémorisée au plus une fois par minute. Aucune connexion, recherche ou localisation active n'est déclenchée par l'historique.
+
+La position est celle du téléphone, uniquement si Android dispose d'une position en cache datant d'au plus 2 minutes et que l'autorisation de localisation applicable est accordée. Le bouton facultatif « Autoriser la position hors écran » ouvre la procédure d'autorisation séparée. En l'absence de position, l'événement reste enregistré sans coordonnées ; le dernier lieu antérieur valable est conservé avec sa propre date/heure. Une carte externe n'est ouverte qu'à la demande.
+
+Les données sont privées à l'application (stockage local, sans transfert ni compte, maximum 200 adresses historiques). L'historique est consultable même si Bluetooth est désactivé. Les signaux anonymes, les simples favoris et les appareils seulement connectés GATT mais non associés ne font pas partie du journal. Un ancien appareil peut rester consultable après dissociation, mais n'est plus enregistré.
+
+Les limitations Android/OEM et l'arrêt forcé peuvent empêcher la réception d'événements en arrière-plan ; le journal ne reconstitue pas le passé. VersionCode 8. Bips, calibration, favoris, mesures et limite d'affichage inchangés. Voir docs/VALIDATION-V1.2.0.md.
+
 
 ## V1.1.4 — Liste limitée et retour sonore
 

@@ -262,6 +262,35 @@ public final class CoreChecks {
         gate.reset();yes(gate.due(401,0));yes(!gate.due(2200,0));yes(gate.due(2201,0));
         gate.mark(5000);yes(!gate.due(5001,100));yes(gate.due(10,100));
     }
+    public static void associatedHistory(){
+        var h=new AssociatedHistory();String a="AA:BB:CC:DD:EE:01",b="AA:BB:CC:DD:EE:02";
+        long t=1_000_000;
+        var fix=new AssociatedHistory.Fix(48.0,2.0,12f,t-10000);
+        var connected=AssociatedHistory.Kind.CONNECTED;var disconnected=AssociatedHistory.Kind.DISCONNECTED;var seen=AssociatedHistory.Kind.SEEN;
+        yes(!h.record(false,a,"Favori non associé",connected,t,fix));equal(0,h.entries().size());
+        yes(!h.record(true,"invalid","Nom",connected,t,fix));
+        yes(h.record(true,a,"AirPods",connected,t,fix));equal(t,h.get(a).connected());
+        equal(0L,h.get(a).disconnected());equal(fix,h.get(a).located().fix());
+        yes(!h.record(true,a,"AirPods",connected,t-1,null));
+        yes(h.record(true,a,"",disconnected,t+1000,null));equal("AirPods",h.get(a).name());
+        equal(t,h.get(a).located().eventMs());equal(t+1000,h.get(a).latest());
+        yes(h.record(true,a,"AirPods",seen,t+2000,null));
+        yes(!h.record(true,a,"AirPods",seen,t+2000+59999,null));
+        yes(h.record(true,a,"AirPods",seen,t+62000,null));
+        yes(h.record(true,b,"Montre",connected,t+1,new AssociatedHistory.Fix(47,1,100,t-120000)));
+        equal(null,h.get(b).located()); // older than max age
+        yes(h.record(true,b,"Montre",disconnected,t+5000,new AssociatedHistory.Fix(47,1,15,t+5001)));
+        equal(null,h.get(b).located()); // future fix
+        yes(h.record(true,b,"Montre",seen,t+7000,new AssociatedHistory.Fix(47,1,15,t+6999)));
+        equal(seen,h.get(b).located().kind());
+        equal(h.entries(),AssociatedHistory.decode(h.encode()).entries());equal(0,AssociatedHistory.decode("").entries().size());
+        try{AssociatedHistory.decode("garbage");throw new AssertionError("Corruption accepted");}catch(IllegalArgumentException expected){}
+        try{new AssociatedHistory.Fix(91,1,15,t);throw new AssertionError("Bad latitude");}catch(IllegalArgumentException expected){}
+        try{new AssociatedHistory.Fix(0,0,Float.NaN,t);throw new AssertionError("Bad accuracy");}catch(IllegalArgumentException expected){}
+        for(int i=1;i<=201;i++)yes(h.record(true,String.format("AB:12:34:56:%02X:%02X",i/256,i%256),"x",connected,t+100000+i,null));
+        equal(AssociatedHistory.MAX_DEVICES,h.entries().size());equal(null,h.get(a));equal(h.entries(),AssociatedHistory.decode(h.encode()).entries());
+        h.clear();equal(0,AssociatedHistory.decode(h.encode()).entries().size());
+    }
     public static void main(String[] args)throws Exception{
         models();System.out.println("PASS catalogue des 8 références");
         evidence();System.out.println("PASS indices et hexadécimal");
@@ -278,6 +307,7 @@ public final class CoreChecks {
         systemMetadata();System.out.println("PASS métadonnées système sans RSSI fictif");
         displayLimit();System.out.println("PASS limite distincte, sélection, favoris, expert et données intactes");
         proximityFeedback();System.out.println("PASS retour sonore dès 1 RSSI, fraîcheur et cadence monotone");
-        System.out.println("15 groupes de tests réussis.");
+        associatedHistory();System.out.println("PASS historique associé, limites, cache position, ordre, persistance et effacement");
+        System.out.println("16 groupes de tests réussis.");
     }
 }
